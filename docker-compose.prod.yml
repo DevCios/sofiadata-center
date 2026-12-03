@@ -1,0 +1,58 @@
+# Production overrides: resource limits, hardened flags, no debug exposure.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+services:
+  postgres:
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: "1.0"
+
+  redis:
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          cpus: "0.5"
+
+  api:
+    environment:
+      APP_ENV: production
+      COOKIE_SECURE: "true"
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.0"
+
+  automation-worker:
+    environment:
+      APP_ENV: production
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "1.0"
+
+  scheduler:
+    environment:
+      APP_ENV: production
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.25"
+
+  web:
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.75"
+
+  nginx:
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: "0.5"

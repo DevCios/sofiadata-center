@@ -1,0 +1,129 @@
+export interface BrandingConfig {
+  product_name: string;
+  console_title: string;
+  tagline: string;
+  company_name: string;
+  support_email: string;
+  logo_mark: string;
+  theme: {
+    primary: string;
+    accent: string;
+    surface: string;
+    danger: string;
+    success: string;
+    warning: string;
+  };
+}
+
+export interface ApiErrorEnvelope {
+  error: {
+    code: string;
+    message: string;
+    details: Array<{ loc?: string[]; msg?: string; type?: string }>;
+    correlation_id: string;
+  };
+}
+
+export interface PageMeta {
+  page: number;
+  page_size: number;
+  total_items: number;
+  total_pages: number;
+  correlation_id: string;
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  meta: PageMeta;
+}
+
+export interface MembershipSummary {
+  tenant_id: string | null;
+  tenant_name: string | null;
+  role_code: string;
+  role_name: string;
+  scope: "platform" | "tenant";
+  permissions: string[];
+}
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  full_name: string;
+  is_mfa_enabled: boolean;
+  mfa_required: boolean;
+  memberships: MembershipSummary[];
+}
+
+export interface TokenResponse {
+  access_token: string | null;
+  refresh_token: string | null;
+  token_type: string;
+  expires_in: number;
+  mfa_required_challenge: boolean;
+  mfa_challenge_token: string | null;
+  mfa_setup_required: boolean;
+  user: AuthUser | null;
+}
+
+export interface Tenant {
+  id: string;
+  slug: string;
+  name: string;
+  legal_name: string | null;
+  tax_id: string | null;
+  status: "active" | "suspended" | "archived";
+  created_at: string;
+}
+
+export interface Site {
+  id: string;
+  tenant_id: string;
+  code: string;
+  name: string;
+  address: string | null;
+  timezone: string;
+  status: "active" | "inactive";
+  created_at: string;
+}
+
+export interface Department {
+  id: string;
+  tenant_id: string;
+  site_id: string;
+  code: string;
+  name: string;
+  status: "active" | "inactive";
+}
+
+export interface UserItem {
+  id: string;
+  email: string;
+  full_name: string;
+  is_active: boolean;
+  is_mfa_enabled: boolean;
+  mfa_required: boolean;
+  created_at: string;
+  memberships: Array<{
+    id: string;
+    tenant_id: string | null;
+    role_code: string;
+    role_name: string;
+    scope: string;
+    status: string;
+  }>;
+}
+
+export interface AuditLogItem {
+  id: string;
+  tenant_id: string | null;
+  actor_type: string;
+  actor_id: string | null;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  outcome: "success" | "denied" | "failure";
+  correlation_id: string;
+  ip_address: string | null;
+  created_at: string;
+}

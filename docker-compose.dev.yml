@@ -1,0 +1,6 @@
+# Local development override: binds PostgreSQL ONLY to localhost (127.0.0.1)
+# for host-side Alembic, psql, and live RLS test execution. Never use in prod.
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"

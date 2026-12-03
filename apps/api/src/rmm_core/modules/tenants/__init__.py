@@ -1,0 +1,1 @@
+"""Multi-tenant organizations domain."""

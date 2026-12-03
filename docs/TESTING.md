@@ -1,0 +1,52 @@
+# Estrategia de Pruebas y Calidad (QA) — SOFIA DATA
+
+- **Estado:** Plan de Etapa 0 (`IN_REVIEW`)
+- **Última actualización:** 2026-12-03
+- **Complemento:** [pilot-100-validation-plan.md](./testing/pilot-100-validation-plan.md)
+
+---
+
+## 1. Pirámide de Pruebas en 5 Niveles
+
+| Nivel | Qué se verifica | Herramientas | Ejecución |
+| :--- | :--- | :--- | :--- |
+| **1. Unitarias** | Servicios de dominio, validadores Pydantic/Zod, cálculos RBAC, lógica modular del agente Go. | `pytest`, Vitest/Jest (FE), `go test -race` | En cada commit y PR (CI obligatorio). |
+| **2. Integración** | API FastAPI + PostgreSQL 16 real (migraciones Alembic + **políticas RLS**), Redis, Celery workers, Agente Go + API, adaptadores RMM. | `pytest` + servicios Docker efímeros | En cada PR y antes de merge a `main`. |
+| **3. End-to-End (E2E)** | Flujos críticos reales de la consola Next.js contra API + DB reales (login, MFA, cambio de tenant, CRUD sitios/usuarios, auditoría). | **Playwright** | En PRs de frontend/flujos críticos y nightly/release. |
+| **4. Seguridad** | Pruebas negativas cross-tenant (IDOR), escalada de privilegios RBAC, fail-closed RLS, rotación/reutilización de refresh tokens, revocación de agentes, SAST, secretos y CVEs. | `pytest` (`tests/security/`), Bandit, Semgrep, Gitleaks, `pip-audit`, Trivy | Obligatorio en CI; bloquea merge ante fallos críticos. |
+| **5. Rendimiento** | Latencia P95/P99 de API, planes `EXPLAIN ANALYZE`, concurrencia de heartbeats, uso de CPU/RAM del agente Go y throughput de workers Celery. | Benchmarks reproducibles + `EXPLAIN ANALYZE` + profiling | Al cerrar hitos clave y previo al piloto de ~100 dispositivos. |
+
+---
+
+## 2. Reglas Obligatorias de Calidad
+
+1. **Cero falsos verdes:** Un pipeline o prueba fallida bloquea la integración; prohibido omitir (`skip`) pruebas rotas para pasar CI.
+2. **Veracidad técnica:** Ninguna funcionalidad se declara operativa sin evidencia real de ejecución de pruebas.
+3. **Aislamiento de Mocks:** Los mocks están permitidos únicamente en pruebas unitarias; **nunca** en código de producción ni para falsear integraciones externas.
+4. **Regresión obligatoria:** Toda corrección de bug o refactorización debe incluir un test de regresión que falle antes del fix y pase después.
+
+---
+
+## 3. Cobertura y Suite Mínima Requerida para Etapa 1
+
+- **Autenticación y MFA:** Login correcto/fallido, bloqueo por fuerza bruta, setup/verificación TOTP, rotación de refresh token, detección de replay de refresh token (revocación de familia), `logout` y `logout-all`.
+- **Multi-Tenancy y RLS:**
+  - Acceso fail-closed sin `app.current_tenant_id`.
+  - Aislamiento completo entre Tenant A y Tenant B (lectura, escritura, actualización, borrado y manipulación de `X-Tenant-ID`).
+  - Rechazo de referencias cross-tenant por FK compuesta (`department.site_id` de otro tenant).
+- **RBAC:** Matriz verificada para los 5 roles (`platform_superadmin`, `platform_operator`, `tenant_admin`, `technician`, `read_only`) incluyendo prevención de escalada de privilegios.
+- **Auditoría:** Generación verificada de eventos en mutaciones y accesos denegados; rechazo SQL de `UPDATE`/`DELETE` sobre `audit_logs` con rol `rmm_app`.
+- **E2E (Playwright):** Login en consola → creación de empresa (Superadmin) → alta de sucursal/departamento/usuario → login con usuario del tenant verificando aislamiento visual y de datos → consulta de auditoría.
+
+## 4. Resultados de Ejecución Verificados (2026-12-03 — Etapa 1)
+
+| Suite / Herramienta | Comando | Resultado Real | Estado |
+| :--- | :--- | :--- | :---: |
+| **Backend Unit & API Security** | `pytest tests/unit -v` | `5 passed` (login, MFA TOTP, refresh rotation & replay family revocation, logout revocation, aislamiento multi-tenant, rechazo `X-Tenant-ID` forjado, RBAC y anti-escalada, auditoría) | `PASS` |
+| **Backend Lint (Ruff)** | `ruff check --config apps/api/pyproject.toml apps/api/src tests` | `0 errors` | `PASS` |
+| **Backend Types (Mypy)** | `mypy --config-file apps/api/pyproject.toml apps/api/src/rmm_core` | `Success: no issues found in 48 source files` | `PASS` |
+| **Backend SAST (Bandit)** | `bandit -r apps/api/src/rmm_core -ll` | `0 Low / 0 Medium / 0 High` (3.068 LOC) | `PASS` |
+| **Frontend Types (`tsc`)** | `npm run typecheck` (`apps/web`) | `0 errors` | `PASS` |
+| **Frontend Build (`next build`)** | `npm run build` (`apps/web`) | Compilación standalone exitosa (`/`, `/login`) | `PASS` |
+| **Live PostgreSQL 16 RLS & Audit** | `pytest tests/security/test_postgres_rls_live.py -v` | **Pendiente:** requiere PostgreSQL 16 / Docker (no instalado en host local; configurado automáticamente en `.github/workflows/ci-backend.yml`) | `PENDING_ENV` |
+| **Playwright E2E Console** | `npx playwright test tests/e2e/stage1-console.spec.ts` | **Pendiente:** requiere stack completo en ejecución (Docker Compose / staging) | `PENDING_ENV` |

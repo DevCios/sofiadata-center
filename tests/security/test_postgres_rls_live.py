@@ -1,0 +1,84 @@
+"""Live PostgreSQL 16 Row-Level Security (RLS) and Append-Only Audit Verification.
+
+Executes automatically in CI (or locally with Docker Compose) when
+TEST_POSTGRES_MIGRATOR_URL and TEST_POSTGRES_APP_URL environment variables are set.
+"""
+from __future__ import annotations
+
+import os
+import uuid
+
+import pytest
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError, ProgrammingError
+
+MIGRATOR_URL = os.getenv("TEST_POSTGRES_MIGRATOR_URL")
+APP_URL = os.getenv("TEST_POSTGRES_APP_URL")
+
+pytestmark = pytest.mark.skipif(
+    not (MIGRATOR_URL and APP_URL),
+    reason="Requires live PostgreSQL 16 (TEST_POSTGRES_MIGRATOR_URL & TEST_POSTGRES_APP_URL)",
+)
+
+
+def test_rls_fail_closed_cross_tenant_and_immutable_audit() -> None:
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    tenant_a = str(uuid.uuid4())
+    tenant_b = str(uuid.uuid4())
+    site_a = str(uuid.uuid4())
+    site_b = str(uuid.uuid4())
+    audit_id = str(uuid.uuid4())
+
+    with migrator.begin() as conn:
+        conn.execute(
+            text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
+            [
+                {"id": tenant_a, "slug": f"rls-a-{tenant_a[:8]}", "name": "RLS Tenant A"},
+                {"id": tenant_b, "slug": f"rls-b-{tenant_b[:8]}", "name": "RLS Tenant B"},
+            ],
+        )
+        conn.execute(
+            text("INSERT INTO sites (id, tenant_id, code, name) VALUES (:id, :tid, :code, :name)"),
+            [
+                {"id": site_a, "tid": tenant_a, "code": "S-A", "name": "Site A"},
+                {"id": site_b, "tid": tenant_b, "code": "S-B", "name": "Site B"},
+            ],
+        )
+        conn.execute(
+            text(
+                "INSERT INTO audit_logs (id, tenant_id, actor_type, action, resource_type, outcome, correlation_id) "
+                "VALUES (:id, :tid, 'system', 'rls.test', 'site', 'success', 'corr-rls')"
+            ),
+            {"id": audit_id, "tid": tenant_a},
+        )
+
+    # 1. Fail-Closed: without setting app.current_tenant_id, rmm_app sees 0 rows
+    with app_engine.begin() as conn:
+        count = conn.execute(text("SELECT count(*) FROM sites")).scalar_one()
+        assert count == 0
+
+    # 2. Tenant A context sees ONLY Site A, never Site B
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": tenant_a})
+        rows = [str(r[0]) for r in conn.execute(text("SELECT id FROM sites")).all()]
+        assert site_a in rows
+        assert site_b not in rows
+
+    # 3. Composite FK rejects inserting a department linking Tenant A with Tenant B's site
+    with pytest.raises((IntegrityError, ProgrammingError)), migrator.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO departments (id, tenant_id, site_id, code, name) "
+                "VALUES (:id, :tid, :sid, 'BAD', 'Cross Tenant Dept')"
+            ),
+            {"id": str(uuid.uuid4()), "tid": tenant_a, "sid": site_b},
+        )
+
+    # 4. Append-only audit_logs: rmm_app MUST NOT be able to UPDATE or DELETE audit records
+    with pytest.raises(ProgrammingError), app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'true', true)"))
+        conn.execute(text("DELETE FROM audit_logs WHERE id = :id"), {"id": audit_id})

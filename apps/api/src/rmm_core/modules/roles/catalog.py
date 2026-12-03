@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class PermissionSeed:
+    code: str
+    domain: str
+    description: str
+
+
+@dataclass(frozen=True)
+class RoleSeed:
+    code: str
+    name: str
+    scope: str
+    requires_mfa: bool
+    permissions: tuple[str, ...]
+
+
+SYSTEM_PERMISSIONS: tuple[PermissionSeed, ...] = (
+    PermissionSeed("tenants:read", "tenants", "Consultar empresas cliente autorizadas"),
+    PermissionSeed("tenants:create", "tenants", "Crear nuevas empresas cliente"),
+    PermissionSeed("tenants:update", "tenants", "Actualizar configuración y estado de empresas"),
+    PermissionSeed("sites:read", "sites", "Consultar sucursales del tenant"),
+    PermissionSeed("sites:create", "sites", "Crear sucursales en el tenant"),
+    PermissionSeed("sites:update", "sites", "Actualizar sucursales del tenant"),
+    PermissionSeed("sites:delete", "sites", "Desactivar o dar de baja sucursales"),
+    PermissionSeed("departments:read", "departments", "Consultar departamentos"),
+    PermissionSeed("departments:create", "departments", "Crear departamentos"),
+    PermissionSeed("departments:update", "departments", "Actualizar departamentos"),
+    PermissionSeed("departments:delete", "departments", "Desactivar o dar de baja departamentos"),
+    PermissionSeed("users:read", "users", "Consultar usuarios"),
+    PermissionSeed("users:create", "users", "Crear usuarios y asignar membresías"),
+    PermissionSeed("users:update", "users", "Actualizar usuarios, roles y revocar sesiones"),
+    PermissionSeed("roles:read", "roles", "Consultar catálogo de roles y permisos"),
+    PermissionSeed("audit:read", "audit", "Consultar registros de auditoría"),
+)
+
+ALL_PERMISSION_CODES = tuple(p.code for p in SYSTEM_PERMISSIONS)
+
+SYSTEM_ROLES: tuple[RoleSeed, ...] = (
+    RoleSeed(
+        code="platform_superadmin",
+        name="Platform Superadmin",
+        scope="platform",
+        requires_mfa=True,
+        permissions=ALL_PERMISSION_CODES,
+    ),
+    RoleSeed(
+        code="platform_operator",
+        name="Platform Operator",
+        scope="platform",
+        requires_mfa=True,
+        permissions=(
+            "tenants:read",
+            "sites:read",
+            "sites:create",
+            "sites:update",
+            "departments:read",
+            "departments:create",
+            "departments:update",
+            "users:read",
+            "roles:read",
+            "audit:read",
+        ),
+    ),
+    RoleSeed(
+        code="tenant_admin",
+        name="Tenant Administrator",
+        scope="tenant",
+        requires_mfa=True,
+        permissions=(
+            "tenants:read",
+            "sites:read",
+            "sites:create",
+            "sites:update",
+            "sites:delete",
+            "departments:read",
+            "departments:create",
+            "departments:update",
+            "departments:delete",
+            "users:read",
+            "users:create",
+            "users:update",
+            "roles:read",
+            "audit:read",
+        ),
+    ),
+    RoleSeed(
+        code="technician",
+        name="Technician",
+        scope="tenant",
+        requires_mfa=False,
+        permissions=(
+            "tenants:read",
+            "sites:read",
+            "departments:read",
+            "users:read",
+            "roles:read",
+        ),
+    ),
+    RoleSeed(
+        code="read_only",
+        name="Read Only User",
+        scope="tenant",
+        requires_mfa=False,
+        permissions=(
+            "tenants:read",
+            "sites:read",
+            "departments:read",
+            "roles:read",
+        ),
+    ),
+)

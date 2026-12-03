@@ -1,0 +1,18 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand-primary: #0f172a;
+  --brand-accent: #2563eb;
+  --brand-surface: #f8fafc;
+  --brand-danger: #dc2626;
+  --brand-success: #16a34a;
+  --brand-warning: #d97706;
+}
+
+body {
+  background-color: var(--brand-surface);
+  color: #0f172a;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}

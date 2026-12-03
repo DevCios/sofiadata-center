@@ -1,0 +1,452 @@
+"use client";
+
+import React, { useState } from "react";
+import Link from "next/link";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  Building2,
+  ClipboardList,
+  LayoutDashboard,
+  LogOut,
+  MapPin,
+  Shield,
+  Users,
+} from "lucide-react";
+import { apiRequest } from "@/lib/api-client";
+import { useAppContext } from "@/lib/providers";
+import type {
+  AuditLogItem,
+  PaginatedResponse,
+  Site,
+  Tenant,
+  UserItem,
+} from "@/lib/types";
+import { AsyncState, Button, Card, Input, StatusBadge } from "@/components/ui/primitives";
+
+type NavSection = "dashboard" | "tenants" | "sites" | "users" | "audit";
+
+export default function ConsoleHomePage() {
+  const queryClient = useQueryClient();
+  const {
+    branding,
+    accessToken,
+    user,
+    activeTenantId,
+    setActiveTenantId,
+    clearSession,
+    hasPermission,
+  } = useAppContext();
+  const [section, setSection] = useState<NavSection>("dashboard");
+  const [newTenantName, setNewTenantName] = useState("");
+  const [newTenantSlug, setNewTenantSlug] = useState("");
+  const [newSiteCode, setNewSiteCode] = useState("");
+  const [newSiteName, setNewSiteName] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const tenantsQuery = useQuery({
+    queryKey: ["tenants", accessToken],
+    queryFn: () =>
+      apiRequest<PaginatedResponse<Tenant>>("/tenants", { token: accessToken }),
+    enabled: Boolean(accessToken) && hasPermission("tenants:read"),
+  });
+
+  const sitesQuery = useQuery({
+    queryKey: ["sites", accessToken, activeTenantId],
+    queryFn: () =>
+      apiRequest<PaginatedResponse<Site>>("/sites", {
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    enabled: Boolean(accessToken) && Boolean(activeTenantId) && hasPermission("sites:read"),
+  });
+
+  const usersQuery = useQuery({
+    queryKey: ["users", accessToken, activeTenantId],
+    queryFn: () =>
+      apiRequest<PaginatedResponse<UserItem>>("/users", {
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    enabled: Boolean(accessToken) && hasPermission("users:read"),
+  });
+
+  const auditQuery = useQuery({
+    queryKey: ["audit", accessToken, activeTenantId],
+    queryFn: () =>
+      apiRequest<PaginatedResponse<AuditLogItem>>("/audit-logs", {
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    enabled: Boolean(accessToken) && hasPermission("audit:read"),
+  });
+
+  const createTenantMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<Tenant>("/tenants", {
+        method: "POST",
+        token: accessToken,
+        body: { name: newTenantName, slug: newTenantSlug },
+      }),
+    onSuccess: () => {
+      setNewTenantName("");
+      setNewTenantSlug("");
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["tenants"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
+  const createSiteMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<Site>("/sites", {
+        method: "POST",
+        token: accessToken,
+        tenantId: activeTenantId,
+        body: { code: newSiteCode, name: newSiteName, timezone: "UTC" },
+      }),
+    onSuccess: () => {
+      setNewSiteCode("");
+      setNewSiteName("");
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["sites"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
+  const handleLogout = async () => {
+    try {
+      await apiRequest("/auth/logout", { method: "POST", token: accessToken });
+    } catch {
+      // Clear local session regardless of network outcome
+    }
+    clearSession();
+  };
+
+  if (!accessToken || !user) {
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center bg-slate-950 px-4 text-center text-white">
+        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-600 text-lg font-bold">
+          {branding.logo_mark}
+        </div>
+        <h1 className="text-2xl font-semibold">{branding.console_title}</h1>
+        <p className="mt-2 max-w-md text-sm text-slate-400">{branding.tagline}</p>
+        <Link
+          href="/login"
+          className="mt-6 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-blue-500"
+        >
+          Acceder a la consola
+        </Link>
+      </main>
+    );
+  }
+
+  const navItems: Array<{ id: NavSection; label: string; icon: React.ReactNode }> = [
+    { id: "dashboard", label: "Dashboard", icon: <LayoutDashboard className="h-4 w-4" /> },
+    { id: "tenants", label: "Empresas", icon: <Building2 className="h-4 w-4" /> },
+    { id: "sites", label: "Sucursales", icon: <MapPin className="h-4 w-4" /> },
+    { id: "users", label: "Usuarios y RBAC", icon: <Users className="h-4 w-4" /> },
+    { id: "audit", label: "Auditoría", icon: <ClipboardList className="h-4 w-4" /> },
+  ];
+
+  return (
+    <div className="flex min-h-screen bg-slate-50">
+      <aside className="hidden w-64 flex-col bg-slate-900 text-slate-100 md:flex">
+        <div className="flex items-center gap-3 border-b border-slate-800 px-5 py-4">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-xs font-bold">
+            {branding.logo_mark}
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">{branding.product_name}</p>
+            <p className="truncate text-xs text-slate-400">Core Multi-Tenant</p>
+          </div>
+        </div>
+        <nav className="flex-1 space-y-1 p-3" aria-label="Navegación principal">
+          {navItems.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setSection(item.id)}
+              className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
+                section === item.id
+                  ? "bg-blue-600 text-white"
+                  : "text-slate-300 hover:bg-slate-800 hover:text-white"
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+            </button>
+          ))}
+        </nav>
+        <div className="border-t border-slate-800 p-4 text-xs text-slate-400">
+          <p className="truncate font-medium text-slate-200">{user.full_name}</p>
+          <p className="truncate">{user.email}</p>
+          <Button
+            variant="ghost"
+            onClick={handleLogout}
+            className="mt-3 w-full justify-start text-slate-300 hover:bg-slate-800 hover:text-white"
+          >
+            <LogOut className="h-4 w-4" /> Cerrar sesión
+          </Button>
+        </div>
+      </aside>
+
+      <div className="flex flex-1 flex-col">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 bg-white px-6 py-3">
+          <div className="flex items-center gap-3">
+            <label htmlFor="tenant-selector" className="text-xs font-medium text-slate-500">
+              Empresa activa (Tenant):
+            </label>
+            <select
+              id="tenant-selector"
+              value={activeTenantId ?? ""}
+              onChange={(e) => setActiveTenantId(e.target.value || null)}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm text-slate-900"
+            >
+              <option value="">Vista Plataforma (Global)</option>
+              {(tenantsQuery.data?.items ?? []).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.slug})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2 text-xs">
+            <Shield className="h-4 w-4 text-emerald-600" />
+            <span className="text-slate-600">
+              MFA: {user.is_mfa_enabled ? "Activo" : user.mfa_required ? "Requerido" : "Opcional"}
+            </span>
+          </div>
+        </header>
+
+        <main className="flex-1 space-y-6 p-6">
+          {formError && (
+            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              {formError}
+            </div>
+          )}
+
+          {section === "dashboard" && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <Card title="Empresas">
+                <p className="text-3xl font-bold text-slate-900">
+                  {tenantsQuery.data?.meta.total_items ?? 0}
+                </p>
+              </Card>
+              <Card title="Sucursales (Tenant activo)">
+                <p className="text-3xl font-bold text-slate-900">
+                  {sitesQuery.data?.meta.total_items ?? 0}
+                </p>
+              </Card>
+              <Card title="Usuarios">
+                <p className="text-3xl font-bold text-slate-900">
+                  {usersQuery.data?.meta.total_items ?? 0}
+                </p>
+              </Card>
+              <Card title="Eventos de Auditoría">
+                <p className="text-3xl font-bold text-slate-900">
+                  {auditQuery.data?.meta.total_items ?? 0}
+                </p>
+              </Card>
+            </div>
+          )}
+
+          {section === "tenants" && (
+            <Card title="Empresas (Tenants)" description="Administración multiempresa con aislamiento backend + RLS">
+              {hasPermission("tenants:create") && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    createTenantMutation.mutate();
+                  }}
+                  className="mb-5 grid gap-3 sm:grid-cols-3"
+                >
+                  <Input
+                    placeholder="Nombre empresa (ej. ACME Corp)"
+                    value={newTenantName}
+                    onChange={(e) => setNewTenantName(e.target.value)}
+                    required
+                  />
+                  <Input
+                    placeholder="Slug (ej. acme-corp)"
+                    value={newTenantSlug}
+                    onChange={(e) => setNewTenantSlug(e.target.value)}
+                    required
+                  />
+                  <Button type="submit" disabled={createTenantMutation.isPending}>
+                    Crear empresa
+                  </Button>
+                </form>
+              )}
+              <AsyncState
+                loading={tenantsQuery.isLoading}
+                error={tenantsQuery.error}
+                empty={(tenantsQuery.data?.items.length ?? 0) === 0}
+              >
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="py-2">Nombre</th>
+                        <th className="py-2">Slug</th>
+                        <th className="py-2">Estado</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(tenantsQuery.data?.items ?? []).map((t) => (
+                        <tr key={t.id}>
+                          <td className="py-2.5 font-medium text-slate-900">{t.name}</td>
+                          <td className="py-2.5 font-mono text-xs text-slate-600">{t.slug}</td>
+                          <td className="py-2.5">
+                            <StatusBadge status={t.status} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </AsyncState>
+            </Card>
+          )}
+
+          {section === "sites" && (
+            <Card title="Sucursales" description="Seleccione un tenant en la barra superior para administrar sus sucursales">
+              {!activeTenantId ? (
+                <p className="text-sm text-slate-500">
+                  Seleccione una empresa en el selector superior para ver o crear sucursales.
+                </p>
+              ) : (
+                <>
+                  {hasPermission("sites:create") && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        createSiteMutation.mutate();
+                      }}
+                      className="mb-5 grid gap-3 sm:grid-cols-3"
+                    >
+                      <Input
+                        placeholder="Código (ej. HQ-01)"
+                        value={newSiteCode}
+                        onChange={(e) => setNewSiteCode(e.target.value)}
+                        required
+                      />
+                      <Input
+                        placeholder="Nombre sucursal"
+                        value={newSiteName}
+                        onChange={(e) => setNewSiteName(e.target.value)}
+                        required
+                      />
+                      <Button type="submit" disabled={createSiteMutation.isPending}>
+                        Crear sucursal
+                      </Button>
+                    </form>
+                  )}
+                  <AsyncState
+                    loading={sitesQuery.isLoading}
+                    error={sitesQuery.error}
+                    empty={(sitesQuery.data?.items.length ?? 0) === 0}
+                  >
+                    <table className="w-full text-left text-sm">
+                      <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                        <tr>
+                          <th className="py-2">Código</th>
+                          <th className="py-2">Nombre</th>
+                          <th className="py-2">Zona horaria</th>
+                          <th className="py-2">Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {(sitesQuery.data?.items ?? []).map((s) => (
+                          <tr key={s.id}>
+                            <td className="py-2.5 font-mono text-xs">{s.code}</td>
+                            <td className="py-2.5 font-medium">{s.name}</td>
+                            <td className="py-2.5 text-slate-600">{s.timezone}</td>
+                            <td className="py-2.5">
+                              <StatusBadge status={s.status} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </AsyncState>
+                </>
+              )}
+            </Card>
+          )}
+
+          {section === "users" && (
+            <Card title="Usuarios y Roles (RBAC)">
+              <AsyncState
+                loading={usersQuery.isLoading}
+                error={usersQuery.error}
+                empty={(usersQuery.data?.items.length ?? 0) === 0}
+              >
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2">Nombre</th>
+                      <th className="py-2">Correo</th>
+                      <th className="py-2">Roles</th>
+                      <th className="py-2">MFA</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(usersQuery.data?.items ?? []).map((u) => (
+                      <tr key={u.id}>
+                        <td className="py-2.5 font-medium">{u.full_name}</td>
+                        <td className="py-2.5 text-slate-600">{u.email}</td>
+                        <td className="py-2.5 text-xs">
+                          {u.memberships.map((m) => m.role_name).join(", ")}
+                        </td>
+                        <td className="py-2.5">
+                          <StatusBadge status={u.is_mfa_enabled ? "active" : "pending"} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </AsyncState>
+            </Card>
+          )}
+
+          {section === "audit" && (
+            <Card title="Auditoría Inmutable" description="Registro cronológico append-only de operaciones">
+              <AsyncState
+                loading={auditQuery.isLoading}
+                error={auditQuery.error}
+                empty={(auditQuery.data?.items.length ?? 0) === 0}
+              >
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                      <tr>
+                        <th className="py-2">Fecha (UTC)</th>
+                        <th className="py-2">Acción</th>
+                        <th className="py-2">Recurso</th>
+                        <th className="py-2">Resultado</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(auditQuery.data?.items ?? []).map((a) => (
+                        <tr key={a.id}>
+                          <td className="py-2.5 font-mono text-xs text-slate-600">{a.created_at}</td>
+                          <td className="py-2.5 font-medium">{a.action}</td>
+                          <td className="py-2.5 text-slate-600">{a.resource_type}</td>
+                          <td className="py-2.5">
+                            <StatusBadge status={a.outcome} />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </AsyncState>
+            </Card>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
