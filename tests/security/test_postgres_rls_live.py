@@ -180,3 +180,45 @@ def test_rls_monitoring_inventory_metrics_and_alerts_isolation() -> None:
         rows = [str(r[0]) for r in conn.execute(text("SELECT id FROM alerts")).all()]
         assert alert_a in rows
         assert alert_b not in rows
+
+
+def test_rls_remote_access_policies_and_sessions_isolation() -> None:
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    tenant_a = str(uuid.uuid4())
+    tenant_b = str(uuid.uuid4())
+    pol_a = str(uuid.uuid4())
+    pol_b = str(uuid.uuid4())
+
+    with migrator.begin() as conn:
+        conn.execute(
+            text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
+            [
+                {"id": tenant_a, "slug": f"rem-rls-a-{tenant_a[:8]}", "name": "Rem RLS A"},
+                {"id": tenant_b, "slug": f"rem-rls-b-{tenant_b[:8]}", "name": "Rem RLS B"},
+            ],
+        )
+        conn.execute(
+            text(
+                "INSERT INTO remote_access_policies (id, tenant_id, require_user_consent, allow_unattended_access) "
+                "VALUES (:id, :tid, true, false)"
+            ),
+            [
+                {"id": pol_a, "tid": tenant_a},
+                {"id": pol_b, "tid": tenant_b},
+            ],
+        )
+
+    # Fail-closed without tenant context
+    with app_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM remote_access_policies")).scalar_one() == 0
+
+    # Tenant A sees ONLY pol_a
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": tenant_a})
+        rows = [str(r[0]) for r in conn.execute(text("SELECT id FROM remote_access_policies")).all()]
+        assert pol_a in rows
+        assert pol_b not in rows

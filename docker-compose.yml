@@ -125,9 +125,22 @@ services:
       timeout: 5s
       retries: 5
 
+  meshcentral:
+    image: ghcr.io/ylianst/meshcentral:1.1.35
+    profiles: ["remote"]
+    restart: unless-stopped
+    volumes:
+      - ./infrastructure/meshcentral/config.json:/opt/meshcentral/meshcentral-data/config.json:ro
+      - mesh_data:/opt/meshcentral/meshcentral-data
+      - mesh_files:/opt/meshcentral/meshcentral-files
+    networks:
+      - edge_net
+
 volumes:
   pg_data:
   redis_data:
+  mesh_data:
+  mesh_files:
 
 networks:
   edge_net:

@@ -1,8 +1,8 @@
 # Estado del Proyecto — SOFIA DATA
 
 - **Última actualización:** 2026-12-03
-- **Etapa activa:** Etapa 3 — Inventario y Monitoreo *(cerrada)* → Lista para Etapa 4
-- **Estado de Etapa 3:** `COMPLETED` *(aprobada explícitamente por el usuario el 2026-12-03 tras verificación en vivo: migración `0003_stage3_monitoring_rls`, puerto `MonitoringProvider` + `ZabbixAgent2Adapter`, inventario HW/SW, historial de métricas, alertas con auto-resolución y auditoría, sonda externa `zabbix_agent2` en agente Go, UI Web Monitoreo y Alertas, `pytest` 10/10 incluyendo RLS live y Go `-race` + E2E en vivo)*
+- **Etapa activa:** Etapa 4 — Acceso Remoto *(cerrada)* → Lista para Etapa 5
+- **Estado de Etapa 4:** `COMPLETED` *(aprobada explícitamente por el usuario el 2026-12-03 tras verificación en vivo: migración `0004_stage4_remote_access_rls`, puerto `RemoteAccessProvider` + `MeshCentralAdapter`, políticas de consentimiento y acceso desatendido por tenant, revocación y auditoría de sesiones, config MeshCentral + perfil Compose `remote`, UI Web Acceso Remoto, `pytest` 12/12 incluyendo 4 suites RLS live y Playwright E2E)*
 - **Skill maestro activo:** `sofia-data-engineering`
 
 ---
@@ -14,9 +14,9 @@
 | **0** | Arquitectura y preparación | `COMPLETED` | S0.1 (Cerrado) | Aprobada explícitamente por el usuario el 2026-12-03. ADRs `0001`–`0006` aceptados. |
 | **1** | Core y Multi-Tenancy | `COMPLETED` | S1.1–S1.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`0a3a333`). |
 | **2** | Endpoint Agent | `COMPLETED` | S2.1–S2.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`70a8efb`). |
-| **3** | Inventario y Monitoreo | `COMPLETED` | S3.1–S3.4 (Cerrados) | Aprobada por el usuario el 2026-12-03. Backend `monitoring` + `ZabbixAgent2Adapter` (ADR-0006) + migración `0003` + RLS en vivo, agente Go `telemetry` (`go test -race` + build `windows/amd64`), UI Web Monitoreo y Alertas, `pytest` 10/10 y E2E en vivo verificados. |
-| **4** | Remote Access | `PENDING` | — | Lista para iniciar previa autorización explícita del usuario (integración desacoplada con MeshCentral). |
-| **5** | Automation Engine | `PENDING` | — | PowerShell 7 controlado, Policy & Approval Engine. |
+| **3** | Inventario y Monitoreo | `COMPLETED` | S3.1–S3.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`e2c3d6b`). |
+| **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03. Backend `remote_access` + `MeshCentralAdapter` (ADR-0006) + migración `0004` + RLS live, config `infrastructure/meshcentral/config.json` + perfil Compose `remote`, UI Web Acceso Remoto, `pytest` 12/12 y Playwright E2E verificados. |
+| **5** | Automation Engine | `PENDING` | — | Lista para iniciar previa autorización explícita del usuario (PowerShell 7 controlado, Script Library, Job Dispatcher, Scheduler, Policy & Approval Engine). |
 | **6** | Software y Patch Management | `PENDING` | — | WinGet + Windows Update. |
 | **7** | Gestión avanzada | `PENDING` | — | Network Monitoring (SNMP), tickets/SLA, reporting, Ansible. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |

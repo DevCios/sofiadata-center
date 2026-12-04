@@ -12,6 +12,7 @@ from rmm_core.modules.departments import models as _departments_models  # noqa: 
 from rmm_core.modules.devices import models as _devices_models  # noqa: F401
 from rmm_core.modules.identity import models as _identity_models  # noqa: F401
 from rmm_core.modules.monitoring import models as _monitoring_models  # noqa: F401
+from rmm_core.modules.remote_access import models as _remote_access_models  # noqa: F401
 from rmm_core.modules.roles.catalog import SYSTEM_PERMISSIONS, SYSTEM_ROLES
 from rmm_core.modules.roles.models import Permission, Role
 from rmm_core.modules.sites import models as _sites_models  # noqa: F401

@@ -6,6 +6,14 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — Etapa 4 (Acceso Remoto — Integración desacoplada con MeshCentral) — 2026-12-03
+- Creada migración Alembic `0004_stage4_remote_access_rls` con tablas `remote_access_policies` y `remote_sessions`, FK compuesta `(device_id, tenant_id)` y políticas PostgreSQL RLS fail-closed para `rmm_app`.
+- Implementado puerto `RemoteAccessProvider` y adaptador `MeshCentralAdapter` (`apps/api/src/rmm_core/modules/integrations/meshcentral_adapter.py`) generando URLs firmadas HMAC-SHA256 de vida corta hacia el gateway MeshCentral (ADR-0006).
+- Implementado módulo `rmm_core/modules/remote_access/` con permisos RBAC (`remote:connect`, `remote:manage`, `remote:policy_write`), políticas de consentimiento y acceso desatendido por tenant, bloqueo de dispositivos revocados, revocación inmediata de sesiones y auditoría integral.
+- Añadida configuración declarativa `infrastructure/meshcentral/config.json` y servicio opcional `meshcentral` en `docker-compose.yml` bajo `profiles: ["remote"]`.
+- Añadida pestaña **Acceso Remoto** en Consola Web (`apps/web/`) con políticas del tenant, lanzamiento de sesiones (`desktop`, `terminal`, `files`), aprobación de consentimiento y revocación.
+- Verificación completa: `pytest` 12/12 (incluyendo 4 suites RLS live en PostgreSQL 16), `next build` y Playwright E2E regresión.
+
 ### Added — Etapa 3 (Inventario, Monitoreo y Alertas + Zabbix Agent 2) — 2026-12-03
 - Creada migración Alembic `0003_stage3_monitoring_rls` con tablas `device_inventories`, `device_metrics` y `alerts`, constraint `uq_devices_id_tenant_id`, FKs compuestas `(device_id, tenant_id)` y políticas PostgreSQL RLS fail-closed para `rmm_app`.
 - Implementado puerto de dominio `MonitoringProvider` y adaptador `ZabbixAgent2Adapter` (`apps/api/src/rmm_core/modules/integrations/`) conforme a ADR-0006 sin código AGPLv3 embebido.

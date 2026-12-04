@@ -194,3 +194,29 @@ export interface DeviceMetricSampleItem {
   process_count: number;
   collected_at: string;
 }
+
+export interface RemoteAccessPolicyItem {
+  id: string;
+  tenant_id: string;
+  require_user_consent: boolean;
+  allow_unattended_access: boolean;
+  allowed_modes: string[];
+  max_session_minutes: number;
+}
+
+export interface RemoteSessionItem {
+  id: string;
+  tenant_id: string;
+  device_id: string;
+  technician_user_id: string;
+  provider: string;
+  mode: "desktop" | "terminal" | "files";
+  access_type: "attended" | "unattended";
+  status: string;
+  reason: string;
+  consent_required: boolean;
+  external_session_ref: string | null;
+  launch_url: string | null;
+  provider_configured: boolean;
+  created_at: string;
+}

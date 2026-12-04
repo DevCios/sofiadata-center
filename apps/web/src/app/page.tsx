@@ -12,6 +12,7 @@ import {
   MapPin,
   Monitor,
   Shield,
+  Terminal,
   Users,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
@@ -23,13 +24,23 @@ import type {
   DeviceItem,
   EnrollmentTokenCreatedItem,
   PaginatedResponse,
+  RemoteAccessPolicyItem,
+  RemoteSessionItem,
   Site,
   Tenant,
   UserItem,
 } from "@/lib/types";
 import { AsyncState, Button, Card, Input, StatusBadge } from "@/components/ui/primitives";
 
-type NavSection = "dashboard" | "tenants" | "sites" | "devices" | "monitoring" | "users" | "audit";
+type NavSection =
+  | "dashboard"
+  | "tenants"
+  | "sites"
+  | "devices"
+  | "monitoring"
+  | "remote"
+  | "users"
+  | "audit";
 
 export default function ConsoleHomePage() {
   const queryClient = useQueryClient();
@@ -49,6 +60,10 @@ export default function ConsoleHomePage() {
   const [newSiteName, setNewSiteName] = useState("");
   const [newTokenName, setNewTokenName] = useState("");
   const [createdToken, setCreatedToken] = useState<string | null>(null);
+  const [remoteDeviceId, setRemoteDeviceId] = useState("");
+  const [remoteMode, setRemoteMode] = useState<"desktop" | "terminal" | "files">("desktop");
+  const [remoteAccessType, setRemoteAccessType] = useState<"attended" | "unattended">("attended");
+  const [remoteReason, setRemoteReason] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
 
   const tenantsQuery = useQuery({
@@ -166,6 +181,80 @@ export default function ConsoleHomePage() {
     onError: (err: Error) => setFormError(err.message),
   });
 
+  const remotePolicyQuery = useQuery({
+    queryKey: ["remote-policy", accessToken, activeTenantId],
+    queryFn: () =>
+      apiRequest<RemoteAccessPolicyItem>("/remote-access/policy", {
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    enabled: Boolean(accessToken) && Boolean(activeTenantId) && hasPermission("remote:manage"),
+  });
+
+  const remoteSessionsQuery = useQuery({
+    queryKey: ["remote-sessions", accessToken, activeTenantId],
+    queryFn: () =>
+      apiRequest<PaginatedResponse<RemoteSessionItem>>("/remote-access/sessions", {
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    enabled: Boolean(accessToken) && Boolean(activeTenantId) && hasPermission("remote:manage"),
+  });
+
+  const createRemoteSessionMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<RemoteSessionItem>("/remote-access/sessions", {
+        method: "POST",
+        token: accessToken,
+        tenantId: activeTenantId,
+        body: {
+          device_id: remoteDeviceId,
+          mode: remoteMode,
+          access_type: remoteAccessType,
+          reason: remoteReason,
+        },
+      }),
+    onSuccess: () => {
+      setRemoteReason("");
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["remote-sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
+  const remoteSessionActionMutation = useMutation({
+    mutationFn: ({ id, action, body }: { id: string; action: string; body?: Record<string, unknown> }) =>
+      apiRequest<RemoteSessionItem>(`/remote-access/sessions/${id}/${action}`, {
+        method: "POST",
+        token: accessToken,
+        tenantId: activeTenantId,
+        body,
+      }),
+    onSuccess: () => {
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["remote-sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
+  const updateRemotePolicyMutation = useMutation({
+    mutationFn: (body: Partial<RemoteAccessPolicyItem>) =>
+      apiRequest<RemoteAccessPolicyItem>("/remote-access/policy", {
+        method: "PATCH",
+        token: accessToken,
+        tenantId: activeTenantId,
+        body,
+      }),
+    onSuccess: () => {
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["remote-policy"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
   const createTenantMutation = useMutation({
     mutationFn: () =>
       apiRequest<Tenant>("/tenants", {
@@ -234,6 +323,7 @@ export default function ConsoleHomePage() {
     { id: "sites", label: "Sucursales", icon: <MapPin className="h-4 w-4" /> },
     { id: "devices", label: "Dispositivos", icon: <Monitor className="h-4 w-4" /> },
     { id: "monitoring", label: "Monitoreo y Alertas", icon: <Activity className="h-4 w-4" /> },
+    { id: "remote", label: "Acceso Remoto", icon: <Terminal className="h-4 w-4" /> },
     { id: "users", label: "Usuarios y RBAC", icon: <Users className="h-4 w-4" /> },
     { id: "audit", label: "Auditoría", icon: <ClipboardList className="h-4 w-4" /> },
   ];
@@ -710,6 +800,181 @@ export default function ConsoleHomePage() {
                       </table>
                     </div>
                   </AsyncState>
+                )}
+              </Card>
+            </div>
+          )}
+
+          {section === "remote" && (
+            <div className="space-y-6">
+              <Card
+                title="Acceso Remoto Seguro (MeshCentral)"
+                description="Sesiones detrás de NAT con consentimiento, políticas por tenant y auditoría completa"
+              >
+                {!activeTenantId ? (
+                  <p className="text-sm text-slate-600">
+                    Selecciona una empresa activa en la barra superior para gestionar sesiones remotas.
+                  </p>
+                ) : (
+                  <div className="space-y-5">
+                    {remotePolicyQuery.data && hasPermission("remote:policy_write") && (
+                      <div className="flex flex-wrap items-center gap-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+                        <span className="font-semibold uppercase text-slate-600">Política del Tenant:</span>
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={remotePolicyQuery.data.require_user_consent}
+                            onChange={(e) =>
+                              updateRemotePolicyMutation.mutate({
+                                require_user_consent: e.target.checked,
+                              })
+                            }
+                          />
+                          Exigir consentimiento en acceso atendido
+                        </label>
+                        <label className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={remotePolicyQuery.data.allow_unattended_access}
+                            onChange={(e) =>
+                              updateRemotePolicyMutation.mutate({
+                                allow_unattended_access: e.target.checked,
+                              })
+                            }
+                          />
+                          Permitir acceso desatendido
+                        </label>
+                      </div>
+                    )}
+
+                    {hasPermission("remote:connect") && (
+                      <div className="grid gap-3 rounded-lg border border-slate-200 p-4 md:grid-cols-5">
+                        <select
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          value={remoteDeviceId}
+                          onChange={(e) => setRemoteDeviceId(e.target.value)}
+                        >
+                          <option value="">Seleccionar dispositivo...</option>
+                          {(devicesQuery.data?.items ?? [])
+                            .filter((d) => d.status !== "revoked")
+                            .map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.hostname} ({d.status})
+                              </option>
+                            ))}
+                        </select>
+                        <select
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          value={remoteMode}
+                          onChange={(e) => setRemoteMode(e.target.value as "desktop" | "terminal" | "files")}
+                        >
+                          <option value="desktop">Escritorio remoto</option>
+                          <option value="terminal">Terminal remota</option>
+                          <option value="files">Transferencia de archivos</option>
+                        </select>
+                        <select
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          value={remoteAccessType}
+                          onChange={(e) => setRemoteAccessType(e.target.value as "attended" | "unattended")}
+                        >
+                          <option value="attended">Atendido (con consentimiento)</option>
+                          <option value="unattended">Desatendido (según política)</option>
+                        </select>
+                        <Input
+                          placeholder="Motivo del soporte (obligatorio)"
+                          value={remoteReason}
+                          onChange={(e) => setRemoteReason(e.target.value)}
+                        />
+                        <Button
+                          onClick={() => createRemoteSessionMutation.mutate()}
+                          disabled={!remoteDeviceId || remoteReason.trim().length < 3 || createRemoteSessionMutation.isPending}
+                        >
+                          Iniciar sesión
+                        </Button>
+                      </div>
+                    )}
+
+                    <AsyncState
+                      loading={remoteSessionsQuery.isLoading}
+                      error={remoteSessionsQuery.error}
+                      empty={(remoteSessionsQuery.data?.items.length ?? 0) === 0}
+                    >
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                            <tr>
+                              <th className="py-2">Modo / Tipo</th>
+                              <th className="py-2">Motivo</th>
+                              <th className="py-2">Estado</th>
+                              <th className="py-2">Acciones</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100">
+                            {(remoteSessionsQuery.data?.items ?? []).map((s) => (
+                              <tr key={s.id}>
+                                <td className="py-2.5 text-xs font-medium">
+                                  {s.mode} · {s.access_type}
+                                </td>
+                                <td className="py-2.5 text-slate-600">{s.reason}</td>
+                                <td className="py-2.5">
+                                  <StatusBadge
+                                    status={
+                                      s.status === "active"
+                                        ? "active"
+                                        : s.status === "awaiting_consent"
+                                          ? "pending"
+                                          : "denied"
+                                    }
+                                  />
+                                </td>
+                                <td className="py-2.5">
+                                  <div className="flex flex-wrap gap-2">
+                                    {s.status === "awaiting_consent" && (
+                                      <Button
+                                        variant="secondary"
+                                        onClick={() =>
+                                          remoteSessionActionMutation.mutate({
+                                            id: s.id,
+                                            action: "consent",
+                                            body: { approved: true },
+                                          })
+                                        }
+                                      >
+                                        Aprobar
+                                      </Button>
+                                    )}
+                                    {s.status === "active" && s.launch_url && (
+                                      <a
+                                        href={s.launch_url}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-500"
+                                      >
+                                        Abrir MeshCentral
+                                      </a>
+                                    )}
+                                    {(s.status === "active" || s.status === "awaiting_consent") && (
+                                      <Button
+                                        variant="secondary"
+                                        onClick={() =>
+                                          remoteSessionActionMutation.mutate({
+                                            id: s.id,
+                                            action: "revoke",
+                                          })
+                                        }
+                                      >
+                                        Revocar
+                                      </Button>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </AsyncState>
+                  </div>
                 )}
               </Card>
             </div>

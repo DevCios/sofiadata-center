@@ -24,3 +24,31 @@ class MonitoringProvider(Protocol):
     provider_name: str
 
     def normalize_items(self, items: dict[str, Any]) -> NormalizedMetrics: ...
+
+
+@dataclass(frozen=True)
+class RemoteSessionLaunch:
+    provider_name: str
+    provider_configured: bool
+    external_session_ref: str
+    launch_url: str | None
+    expires_at_epoch: int
+
+
+class RemoteAccessProvider(Protocol):
+    """Domain port for decoupled external remote-access engines such as MeshCentral (ADR-0006)."""
+
+    provider_name: str
+
+    def is_configured(self) -> bool: ...
+
+    def create_session_launch(
+        self,
+        *,
+        session_id: str,
+        tenant_id: str,
+        device_id: str,
+        technician_id: str,
+        mode: str,
+        ttl_seconds: int,
+    ) -> RemoteSessionLaunch: ...

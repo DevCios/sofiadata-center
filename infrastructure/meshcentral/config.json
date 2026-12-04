@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Ylianst/MeshCentral/master/meshcentral-config-schema.json",
+  "settings": {
+    "cert": "localhost",
+    "port": 4430,
+    "aliasPort": 443,
+    "redirPort": 0,
+    "tlsOffload": "172.16.0.0/12",
+    "selfUpdate": false,
+    "allowFraming": false,
+    "sessionTime": 60
+  },
+  "domains": {
+    "": {
+      "title": "Remote Support Gateway",
+      "newAccounts": false,
+      "minify": true,
+      "consentMessages": {
+        "title": "Solicitud de Soporte Remoto",
+        "desktop": "Un técnico autorizado solicita acceso a su escritorio.",
+        "terminal": "Un técnico autorizado solicita acceso a terminal remota.",
+        "files": "Un técnico autorizado solicita transferencia de archivos."
+      }
+    }
+  }
+}
