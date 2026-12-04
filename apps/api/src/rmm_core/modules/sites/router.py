@@ -13,17 +13,11 @@ from rmm_core.modules.sites.models import Site
 from rmm_core.modules.sites.schemas import SiteCreate, SiteOut, SiteUpdate
 from rmm_core.shared.db import get_db, utcnow
 from rmm_core.shared.errors import ConflictError, NotFoundError
+from rmm_core.shared.http import client_ip
 from rmm_core.shared.pagination import PageParams, PaginatedResponse, build_paginated
 from rmm_core.shared.security import SecurityContext
 
 router = APIRouter(prefix="/sites", tags=["Sites"])
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
 
 
 @router.get("", response_model=PaginatedResponse[SiteOut])
@@ -94,7 +88,7 @@ def create_site(
         resource_id=site.id,
         tenant_id=ctx.tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"code": site.code, "name": site.name},
     )
     db.flush()
@@ -147,7 +141,7 @@ def update_site(
         resource_id=site.id,
         tenant_id=ctx.tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"updated_fields": sorted(updates.keys())},
     )
     db.flush()
@@ -197,6 +191,6 @@ def delete_site(
         resource_id=site.id,
         tenant_id=ctx.tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
     )
     db.commit()

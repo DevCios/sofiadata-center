@@ -5,8 +5,12 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field
+from cryptography.fernet import Fernet
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_DEV_JWT_SECRET = "dev-only-change-me-in-production-must-be-at-least-64-characters-long-0000"  # noqa: S105 - development default, rejected in production
+MIN_JWT_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -48,7 +52,7 @@ class Settings(BaseSettings):
 
     # Security & Cryptography
     jwt_secret_key: str = Field(
-        default="dev-only-change-me-in-production-must-be-at-least-64-characters-long-0000",
+        default=_DEV_JWT_SECRET,
         alias="JWT_SECRET_KEY",
     )
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
@@ -72,6 +76,24 @@ class Settings(BaseSettings):
     bootstrap_admin_email: str = Field(default="admin@example.com", alias="BOOTSTRAP_ADMIN_EMAIL")
     bootstrap_admin_name: str = Field(default="Platform Superadmin", alias="BOOTSTRAP_ADMIN_NAME")
     bootstrap_admin_password: str = Field(default="", alias="BOOTSTRAP_ADMIN_PASSWORD")
+
+    @model_validator(mode="after")
+    def _require_production_secrets(self) -> Settings:
+        """Refuse to start in production with development-grade secrets."""
+        if self.app_env != "production":
+            return self
+        problems: list[str] = []
+        if self.jwt_secret_key == _DEV_JWT_SECRET or len(self.jwt_secret_key) < MIN_JWT_SECRET_LENGTH:
+            problems.append(f"JWT_SECRET_KEY debe ser propio y de al menos {MIN_JWT_SECRET_LENGTH} caracteres")
+        try:
+            Fernet(self.mfa_encryption_key.strip().encode())
+        except ValueError:
+            problems.append("MFA_ENCRYPTION_KEY debe ser una clave Fernet válida")
+        if not self.cookie_secure:
+            problems.append("COOKIE_SECURE debe ser true")
+        if problems:
+            raise ValueError("Configuración insegura para producción: " + "; ".join(problems))
+        return self
 
     @property
     def cors_origins_list(self) -> list[str]:

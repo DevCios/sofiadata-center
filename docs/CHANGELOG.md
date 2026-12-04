@@ -6,6 +6,13 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Security — 2026-12-04 (hallazgos altos)
+- Restricción por sucursal aplicada a dispositivos, monitoreo, alertas, acceso remoto, automatización y tokens de enrolamiento.
+- IP del cliente: `X-Forwarded-For` solo se acepta desde un proxy interno; NGINX lo sobrescribe.
+- Resultados de jobs: una ejecución terminada no acepta otro resultado; las ejecuciones sin respuesta pasan a `timed_out` (tarea Celery cada 60 s). El agente recibe una ejecución por ciclo.
+- Usuarios compartidos entre empresas: un administrador de empresa solo suspende su membresía; no puede renombrarlos ni revocar sus sesiones.
+- `APP_ENV=production` exige `JWT_SECRET_KEY` propio (≥ 32 caracteres), `MFA_ENCRYPTION_KEY` Fernet válida y `COOKIE_SECURE=true`.
+
 ### Security — 2026-12-04 (ADR-0007)
 - MFA obligatorio exigido en el backend; enrolamiento TOTP en la pantalla de acceso.
 - Aprobación obligatoria para creadores sin `automation:approve`; prohibida la autoaprobación.

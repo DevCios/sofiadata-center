@@ -11,6 +11,7 @@ from rmm_core.modules.audit.service import record_audit
 from rmm_core.modules.devices.crypto import verify_agent_signature
 from rmm_core.modules.devices.models import Device
 from rmm_core.modules.devices.router import AGENT_TIMESTAMP_SKEW_SECONDS
+from rmm_core.modules.devices.scope import apply_device_scope, get_scoped_device
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.integrations.zabbix_adapter import ZabbixAgent2Adapter
 from rmm_core.modules.monitoring.evaluator import evaluate_metric_alerts
@@ -31,6 +32,7 @@ from rmm_core.shared.errors import (
     NotFoundError,
     RateLimitError,
 )
+from rmm_core.shared.http import client_ip
 from rmm_core.shared.pagination import PageParams, PaginatedResponse, build_paginated
 from rmm_core.shared.rate_limit import get_state_store
 from rmm_core.shared.rls import apply_rls_context
@@ -38,13 +40,6 @@ from rmm_core.shared.security import SecurityContext
 
 router = APIRouter(tags=["Inventory, Monitoring & Alerts"])
 _zabbix_adapter = ZabbixAgent2Adapter()
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
 
 
 async def _authenticate_agent_request(
@@ -249,6 +244,7 @@ def get_device_inventory(
     db: Session = Depends(get_db),
 ) -> DeviceInventoryOut:
     tenant_id = ctx.require_tenant_id()
+    get_scoped_device(db, ctx, device_id)
     inv = db.execute(
         select(DeviceInventory).where(
             DeviceInventory.tenant_id == tenant_id,
@@ -268,11 +264,7 @@ def list_device_metrics(
     db: Session = Depends(get_db),
 ) -> list[DeviceMetricSampleOut]:
     tenant_id = ctx.require_tenant_id()
-    device = db.execute(
-        select(Device.id).where(Device.id == device_id, Device.tenant_id == tenant_id)
-    ).scalar_one_or_none()
-    if device is None:
-        raise NotFoundError("Dispositivo no encontrado.", code="DEVICE_NOT_FOUND")
+    get_scoped_device(db, ctx, device_id)
 
     rows = list(
         db.execute(
@@ -295,7 +287,9 @@ def list_critical_devices(
 ) -> list[CriticalDeviceOut]:
     tenant_id = ctx.require_tenant_id()
     devices = list(
-        db.execute(select(Device).where(Device.tenant_id == tenant_id)).scalars()
+        db.execute(
+            apply_device_scope(select(Device).where(Device.tenant_id == tenant_id), ctx, Device.id)
+        ).scalars()
     )
     critical: list[CriticalDeviceOut] = []
     for dev in devices:
@@ -353,6 +347,8 @@ def list_alerts(
     tenant_id = ctx.require_tenant_id()
     stmt = select(Alert).where(Alert.tenant_id == tenant_id)
     count_stmt = select(func.count()).select_from(Alert).where(Alert.tenant_id == tenant_id)
+    stmt = apply_device_scope(stmt, ctx, Alert.device_id)
+    count_stmt = apply_device_scope(count_stmt, ctx, Alert.device_id)
 
     if status_filter:
         stmt = stmt.where(Alert.status == status_filter)
@@ -383,6 +379,7 @@ def acknowledge_alert(
     ).scalar_one_or_none()
     if alert is None:
         raise NotFoundError("Alerta no encontrada.", code="ALERT_NOT_FOUND")
+    get_scoped_device(db, ctx, alert.device_id)
 
     alert.status = "acknowledged"
     alert.acknowledged_by_user_id = ctx.user_id
@@ -395,7 +392,7 @@ def acknowledge_alert(
         resource_id=alert.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"device_id": str(alert.device_id), "metric_name": alert.metric_name},
     )
     db.flush()
@@ -418,6 +415,7 @@ def resolve_alert(
     ).scalar_one_or_none()
     if alert is None:
         raise NotFoundError("Alerta no encontrada.", code="ALERT_NOT_FOUND")
+    get_scoped_device(db, ctx, alert.device_id)
 
     alert.status = "resolved"
     alert.resolved_at = datetime.now(timezone.utc)
@@ -429,7 +427,7 @@ def resolve_alert(
         resource_id=alert.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"device_id": str(alert.device_id), "metric_name": alert.metric_name},
     )
     db.flush()

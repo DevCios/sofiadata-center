@@ -8,7 +8,7 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from rmm_core.modules.audit.service import record_audit
-from rmm_core.modules.devices.models import Device
+from rmm_core.modules.devices.scope import apply_device_scope, get_scoped_device
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.integrations.meshcentral_adapter import MeshCentralAdapter
 from rmm_core.modules.monitoring.router import _authenticate_agent_request
@@ -23,18 +23,12 @@ from rmm_core.modules.remote_access.schemas import (
 )
 from rmm_core.shared.db import get_db
 from rmm_core.shared.errors import AuthorizationError, DomainError, NotFoundError
+from rmm_core.shared.http import client_ip
 from rmm_core.shared.pagination import PageParams, PaginatedResponse, build_paginated
 from rmm_core.shared.security import SecurityContext
 
 router = APIRouter(prefix="/remote-access", tags=["Remote Access (MeshCentral)"])
 agent_router = APIRouter(prefix="/agent/remote-sessions", tags=["Remote Access (Agent)"])
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
 
 
 def _get_or_create_policy(db: Session, tenant_id: uuid.UUID) -> RemoteAccessPolicy:
@@ -95,7 +89,7 @@ def update_remote_policy(
         resource_id=policy.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"updated_fields": sorted(updates.keys())},
     )
     db.flush()
@@ -116,6 +110,8 @@ def list_remote_sessions(
     tenant_id = ctx.require_tenant_id()
     stmt = select(RemoteSession).where(RemoteSession.tenant_id == tenant_id)
     count_stmt = select(func.count()).select_from(RemoteSession).where(RemoteSession.tenant_id == tenant_id)
+    stmt = apply_device_scope(stmt, ctx, RemoteSession.device_id)
+    count_stmt = apply_device_scope(count_stmt, ctx, RemoteSession.device_id)
 
     if status_filter:
         stmt = stmt.where(RemoteSession.status == status_filter)
@@ -141,11 +137,7 @@ def create_remote_session(
     db: Session = Depends(get_db),
 ) -> RemoteSessionOut:
     tenant_id = ctx.require_tenant_id()
-    device = db.execute(
-        select(Device).where(Device.id == payload.device_id, Device.tenant_id == tenant_id)
-    ).scalar_one_or_none()
-    if device is None:
-        raise NotFoundError("Dispositivo no encontrado.", code="DEVICE_NOT_FOUND")
+    device = get_scoped_device(db, ctx, payload.device_id)
     if device.revoked_at is not None or device.status == "revoked":
         raise AuthorizationError("No se puede iniciar acceso remoto en un dispositivo revocado.", code="DEVICE_REVOKED")
 
@@ -165,7 +157,7 @@ def create_remote_session(
             tenant_id=tenant_id,
             actor_id=ctx.user_id,
             outcome="denied",
-            ip_address=_client_ip(request),
+            ip_address=client_ip(request),
             metadata={"mode": payload.mode, "access_type": payload.access_type, "reason": payload.reason},
         )
         db.commit()
@@ -216,7 +208,7 @@ def create_remote_session(
         resource_id=session.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={
             "device_id": str(device.id),
             "hostname": device.hostname,
@@ -250,6 +242,7 @@ def respond_session_consent(
     ).scalar_one_or_none()
     if session is None:
         raise NotFoundError("Sesión remota no encontrada.", code="REMOTE_SESSION_NOT_FOUND")
+    get_scoped_device(db, ctx, session.device_id)
     if session.status != "awaiting_consent":
         raise DomainError("La sesión no está esperando consentimiento.", code="INVALID_SESSION_STATE")
 
@@ -264,7 +257,7 @@ def respond_session_consent(
             tenant_id=tenant_id,
             actor_id=ctx.user_id,
             outcome="denied",
-            ip_address=_client_ip(request),
+            ip_address=client_ip(request),
         )
         db.commit()
         raise AuthorizationError(
@@ -283,7 +276,7 @@ def respond_session_consent(
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
         outcome="denied",
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"approved": False},
     )
     db.flush()
@@ -309,6 +302,7 @@ def end_remote_session(
     ).scalar_one_or_none()
     if session is None:
         raise NotFoundError("Sesión remota no encontrada.", code="REMOTE_SESSION_NOT_FOUND")
+    get_scoped_device(db, ctx, session.device_id)
 
     session.status = "ended"
     session.ended_at = datetime.now(timezone.utc)
@@ -321,7 +315,7 @@ def end_remote_session(
         resource_id=session.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
     )
     db.flush()
     db.refresh(session)
@@ -346,6 +340,7 @@ def revoke_remote_session(
     ).scalar_one_or_none()
     if session is None:
         raise NotFoundError("Sesión remota no encontrada.", code="REMOTE_SESSION_NOT_FOUND")
+    get_scoped_device(db, ctx, session.device_id)
 
     session.status = "revoked"
     session.ended_at = datetime.now(timezone.utc)
@@ -359,7 +354,7 @@ def revoke_remote_session(
         resource_id=session.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
     )
     db.flush()
     db.refresh(session)
@@ -469,7 +464,7 @@ async def report_endpoint_consent(
         actor_type="agent",
         actor_id=device.id,
         outcome="success" if payload.approved else "denied",
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"approved": payload.approved},
     )
     db.flush()

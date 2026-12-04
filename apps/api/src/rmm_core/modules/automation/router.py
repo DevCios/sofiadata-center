@@ -20,12 +20,15 @@ from rmm_core.modules.automation.schemas import (
     ScriptCreate,
     ScriptOut,
 )
+from rmm_core.modules.automation.service import refresh_job_aggregate_status
 from rmm_core.modules.devices.models import Device
+from rmm_core.modules.devices.scope import StmtT, apply_device_scope, visible_device_ids
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.monitoring.router import _authenticate_agent_request
 from rmm_core.shared import job_signing
 from rmm_core.shared.db import get_db
-from rmm_core.shared.errors import AuthorizationError, DomainError, NotFoundError
+from rmm_core.shared.errors import AuthorizationError, ConflictError, DomainError, NotFoundError
+from rmm_core.shared.http import client_ip
 from rmm_core.shared.pagination import PageParams, PaginatedResponse, build_paginated
 from rmm_core.shared.security import SecurityContext
 
@@ -35,13 +38,6 @@ BULK_APPROVAL_THRESHOLD = 5
 JOB_SIGNATURE_TTL_SECONDS = 300
 
 logger = logging.getLogger(__name__)
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
 
 
 def _validate_parameters(schema: dict, params: dict) -> None:
@@ -60,17 +56,27 @@ def _validate_parameters(schema: dict, params: dict) -> None:
             raise DomainError(f"Falta parámetro obligatorio: {key}", code="MISSING_SCRIPT_PARAMETER")
 
 
-def _refresh_job_aggregate_status(db: Session, job: AutomationJob) -> None:
-    runs = list(db.execute(select(AutomationJobRun).where(AutomationJobRun.job_id == job.id)).scalars())
-    if not runs:
+def _scope_jobs(stmt: StmtT, ctx: SecurityContext) -> StmtT:
+    """Site-restricted users only see jobs whose every target is visible to them."""
+    scope = visible_device_ids(ctx)
+    if scope is None:
+        return stmt
+    outside = select(AutomationJobRun.job_id).where(AutomationJobRun.device_id.not_in(scope))
+    return stmt.where(AutomationJob.id.not_in(outside))
+
+
+def _ensure_job_in_scope(db: Session, ctx: SecurityContext, job_id: uuid.UUID) -> None:
+    scope = visible_device_ids(ctx)
+    if scope is None:
         return
-    statuses = {r.status for r in runs}
-    if statuses <= {"succeeded"}:
-        job.status = "completed"
-    elif statuses <= {"succeeded", "failed", "timed_out", "canceled"}:
-        job.status = "completed_with_errors" if ("failed" in statuses or "timed_out" in statuses) else "canceled"
-    elif "running" in statuses:
-        job.status = "running"
+    outside = db.execute(
+        select(func.count())
+        .select_from(AutomationJobRun)
+        .where(AutomationJobRun.job_id == job_id, AutomationJobRun.device_id.not_in(scope))
+    ).scalar_one()
+    if outside:
+        raise NotFoundError("Job de automatización no encontrado.", code="JOB_NOT_FOUND")
+    _ensure_job_in_scope(db, ctx, job_id)
 
 
 def _sign_dispatch(
@@ -154,7 +160,7 @@ def create_script(
         resource_id=script.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"name": script.name, "shell": script.shell, "risk_level": script.risk_level, "sha256": digest},
     )
     db.flush()
@@ -179,6 +185,8 @@ def list_jobs(
     tenant_id = ctx.require_tenant_id()
     stmt = select(AutomationJob).where(AutomationJob.tenant_id == tenant_id)
     count_stmt = select(func.count()).select_from(AutomationJob).where(AutomationJob.tenant_id == tenant_id)
+    stmt = _scope_jobs(stmt, ctx)
+    count_stmt = _scope_jobs(count_stmt, ctx)
     if status_filter:
         stmt = stmt.where(AutomationJob.status == status_filter)
         count_stmt = count_stmt.where(AutomationJob.status == status_filter)
@@ -201,6 +209,7 @@ def list_job_runs(
     ).scalar_one_or_none()
     if job is None:
         raise NotFoundError("Job de automatización no encontrado.", code="JOB_NOT_FOUND")
+    _ensure_job_in_scope(db, ctx, job_id)
     rows = list(
         db.execute(
             select(AutomationJobRun)
@@ -233,11 +242,15 @@ def create_job(
     unique_device_ids = list(dict.fromkeys(payload.device_ids))
     devices = list(
         db.execute(
-            select(Device).where(
-                Device.tenant_id == tenant_id,
-                Device.id.in_(unique_device_ids),
-                Device.revoked_at.is_(None),
-                Device.status != "revoked",
+            apply_device_scope(
+                select(Device).where(
+                    Device.tenant_id == tenant_id,
+                    Device.id.in_(unique_device_ids),
+                    Device.revoked_at.is_(None),
+                    Device.status != "revoked",
+                ),
+                ctx,
+                Device.id,
             )
         ).scalars()
     )
@@ -300,7 +313,7 @@ def create_job(
         resource_id=job.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={
             "name": job.name,
             "script_id": str(script.id),
@@ -329,6 +342,7 @@ def approve_job(
     ).scalar_one_or_none()
     if job is None:
         raise NotFoundError("Job de automatización no encontrado.", code="JOB_NOT_FOUND")
+    _ensure_job_in_scope(db, ctx, job_id)
     if job.status != "awaiting_approval":
         raise DomainError("El job no está pendiente de aprobación.", code="INVALID_JOB_STATE")
 
@@ -341,7 +355,7 @@ def approve_job(
             tenant_id=tenant_id,
             actor_id=ctx.user_id,
             outcome="denied",
-            ip_address=_client_ip(request),
+            ip_address=client_ip(request),
         )
         db.commit()
         raise AuthorizationError(
@@ -365,7 +379,7 @@ def approve_job(
         resource_id=job.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"new_status": job.status},
     )
     db.flush()
@@ -388,6 +402,7 @@ def cancel_job(
     ).scalar_one_or_none()
     if job is None:
         raise NotFoundError("Job de automatización no encontrado.", code="JOB_NOT_FOUND")
+    _ensure_job_in_scope(db, ctx, job_id)
 
     now = datetime.now(timezone.utc)
     job.status = "canceled"
@@ -412,7 +427,7 @@ def cancel_job(
         resource_id=job.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
     )
     db.flush()
     db.refresh(job)
@@ -446,13 +461,15 @@ async def poll_agent_jobs(
     pending_runs = list(
         db.execute(
             select(AutomationJobRun)
+            .join(AutomationJob, AutomationJob.id == AutomationJobRun.job_id)
             .where(
                 AutomationJobRun.tenant_id == device.tenant_id,
                 AutomationJobRun.device_id == device.id,
                 AutomationJobRun.status == "pending",
+                AutomationJob.status.in_(("queued", "running")),
             )
             .order_by(AutomationJobRun.created_at.asc())
-            .limit(5)
+            .limit(20)
         ).scalars()
     )
 
@@ -493,6 +510,9 @@ async def poll_agent_jobs(
         dispatched.append(
             _sign_dispatch(device.id, run, job, script, now)
         )
+        # One run per poll: the agent starts it right away, so started_at is a
+        # reliable base for expiring runs that never report back.
+        break
 
     db.commit()
     return dispatched
@@ -525,6 +545,8 @@ async def report_agent_job_result(
     ).scalar_one_or_none()
     if run is None:
         raise NotFoundError("Ejecución de job no encontrada para este dispositivo.", code="JOB_RUN_NOT_FOUND")
+    if run.status != "running":
+        raise ConflictError("La ejecución ya no acepta resultados.", code="JOB_RUN_NOT_RUNNING")
 
     run.status = payload.status
     run.exit_code = payload.exit_code
@@ -534,7 +556,7 @@ async def report_agent_job_result(
 
     job = db.execute(select(AutomationJob).where(AutomationJob.id == run.job_id)).scalar_one_or_none()
     if job is not None:
-        _refresh_job_aggregate_status(db, job)
+        refresh_job_aggregate_status(db, job)
 
     record_audit(
         db,
@@ -545,7 +567,7 @@ async def report_agent_job_result(
         actor_type="agent",
         actor_id=device.id,
         outcome="success" if payload.status == "succeeded" else "failure",
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"job_id": str(run.job_id), "exit_code": payload.exit_code, "status": payload.status},
     )
     db.flush()

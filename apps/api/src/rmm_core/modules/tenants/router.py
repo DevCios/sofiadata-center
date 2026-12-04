@@ -12,17 +12,11 @@ from rmm_core.modules.tenants.models import Tenant
 from rmm_core.modules.tenants.schemas import TenantCreate, TenantOut, TenantUpdate
 from rmm_core.shared.db import get_db
 from rmm_core.shared.errors import ConflictError, NotFoundError
+from rmm_core.shared.http import client_ip
 from rmm_core.shared.pagination import PageParams, PaginatedResponse, build_paginated
 from rmm_core.shared.security import SecurityContext
 
 router = APIRouter(prefix="/tenants", tags=["Tenants"])
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
 
 
 @router.get("", response_model=PaginatedResponse[TenantOut])
@@ -87,7 +81,7 @@ def create_tenant(
         resource_id=tenant.id,
         tenant_id=tenant.id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"slug": tenant.slug, "name": tenant.name},
     )
     db.flush()
@@ -140,7 +134,7 @@ def update_tenant(
         resource_id=tenant.id,
         tenant_id=tenant.id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"updated_fields": sorted(updates.keys())},
     )
     db.flush()

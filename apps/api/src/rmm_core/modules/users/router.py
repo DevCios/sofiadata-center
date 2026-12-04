@@ -21,17 +21,11 @@ from rmm_core.modules.users.schemas import (
 )
 from rmm_core.shared.db import get_db
 from rmm_core.shared.errors import AuthorizationError, ConflictError, DomainError, NotFoundError
+from rmm_core.shared.http import client_ip
 from rmm_core.shared.pagination import PageParams, PaginatedResponse, build_paginated
 from rmm_core.shared.security import ROLE_HIERARCHY, SecurityContext, hash_password
 
 router = APIRouter(prefix="/users", tags=["Users"])
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
 
 
 def _serialize_user(user: User, tenant_scope: uuid.UUID | None = None) -> UserOut:
@@ -191,7 +185,7 @@ def create_user(
         resource_id=user.id,
         tenant_id=target_tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"email": user.email, "role_code": role.code},
     )
     db.flush()
@@ -199,6 +193,13 @@ def create_user(
     result = _serialize_user(user, None if ctx.is_platform_scope and ctx.tenant_id is None else target_tenant_id)
     db.commit()
     return result
+
+
+def _is_shared_with_other_tenants(ctx: SecurityContext, user: User) -> bool:
+    """True when a tenant-scoped actor targets a user who also belongs elsewhere."""
+    if ctx.is_platform_scope:
+        return False
+    return any(m.tenant_id != ctx.tenant_id and m.status != "revoked" for m in user.memberships)
 
 
 def _get_scoped_user(db: Session, ctx: SecurityContext, user_id: uuid.UUID) -> User:
@@ -235,11 +236,23 @@ def update_user(
     db: Session = Depends(get_db),
 ) -> UserOut:
     user = _get_scoped_user(db, ctx, user_id)
+    shared = _is_shared_with_other_tenants(ctx, user)
 
     if payload.full_name is not None:
+        if shared:
+            raise AuthorizationError(
+                "El usuario pertenece a otras empresas; solo la plataforma puede cambiar su identidad.",
+                code="SHARED_USER_IDENTITY",
+            )
         user.full_name = payload.full_name.strip()
     if payload.is_active is not None:
-        user.is_active = payload.is_active
+        if shared:
+            # Only this tenant's access changes; other memberships stay untouched.
+            for m in user.memberships:
+                if m.tenant_id == ctx.tenant_id and m.status != "revoked":
+                    m.status = "active" if payload.is_active else "suspended"
+        else:
+            user.is_active = payload.is_active
 
     if payload.role_code is not None:
         new_role = db.execute(select(Role).where(Role.code == payload.role_code)).scalar_one_or_none()
@@ -268,7 +281,7 @@ def update_user(
         resource_id=user.id,
         tenant_id=ctx.tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"updated_fields": sorted(payload.model_dump(exclude_unset=True).keys())},
     )
     db.flush()
@@ -287,12 +300,17 @@ def revoke_user_sessions(
     db: Session = Depends(get_db),
 ) -> RevokeSessionsOut:
     user = _get_scoped_user(db, ctx, user_id)
+    if _is_shared_with_other_tenants(ctx, user):
+        raise AuthorizationError(
+            "El usuario pertenece a otras empresas; solo la plataforma puede revocar sus sesiones.",
+            code="SHARED_USER_SESSIONS",
+        )
     count = revoke_all_user_sessions(
         db,
         target_user_id=user.id,
         actor_id=ctx.user_id,
         tenant_id=ctx.tenant_id,
         reason="admin_revoked",
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
     )
     return RevokeSessionsOut(user_id=user.id, revoked_sessions=count)

@@ -24,6 +24,7 @@ from rmm_core.modules.devices.schemas import (
     EnrollmentTokenCreatedOut,
     EnrollmentTokenOut,
 )
+from rmm_core.modules.devices.scope import ensure_site_allowed, get_scoped_device
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.sites.models import Site
 from rmm_core.shared import job_signing
@@ -35,6 +36,7 @@ from rmm_core.shared.errors import (
     NotFoundError,
     RateLimitError,
 )
+from rmm_core.shared.http import client_ip
 from rmm_core.shared.pagination import PageParams, PaginatedResponse, build_paginated
 from rmm_core.shared.rate_limit import get_state_store
 from rmm_core.shared.rls import apply_rls_context
@@ -49,13 +51,6 @@ router = APIRouter(tags=["Devices & Endpoint Agent"])
 HEARTBEAT_INTERVAL_SECONDS = 30
 OFFLINE_THRESHOLD_SECONDS = 120
 AGENT_TIMESTAMP_SKEW_SECONDS = 60
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
 
 
 def _compute_effective_status(device: Device, now: datetime) -> str:
@@ -98,6 +93,9 @@ def list_enrollment_tokens(
         .select_from(EnrollmentToken)
         .where(EnrollmentToken.tenant_id == tenant_id)
     )
+    if ctx.allowed_site_ids is not None:
+        stmt = stmt.where(EnrollmentToken.site_id.in_(ctx.allowed_site_ids))
+        count_stmt = count_stmt.where(EnrollmentToken.site_id.in_(ctx.allowed_site_ids))
     total = int(db.execute(count_stmt).scalar_one())
     rows = list(
         db.execute(
@@ -121,6 +119,7 @@ def create_enrollment_token(
     db: Session = Depends(get_db),
 ) -> EnrollmentTokenCreatedOut:
     tenant_id = ctx.require_tenant_id()
+    ensure_site_allowed(ctx, payload.site_id)
 
     if payload.site_id is not None:
         site = db.execute(
@@ -167,7 +166,7 @@ def create_enrollment_token(
         resource_id=token_obj.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={
             "name": token_obj.name,
             "max_uses": token_obj.max_uses,
@@ -209,7 +208,7 @@ def revoke_enrollment_token(
         resource_id=token_obj.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
     )
     db.commit()
 
@@ -260,14 +259,7 @@ def get_device(
     ctx: SecurityContext = Depends(require_permission("devices:read", require_tenant=True)),
     db: Session = Depends(get_db),
 ) -> DeviceOut:
-    tenant_id = ctx.require_tenant_id()
-    device = db.execute(
-        select(Device).where(Device.id == device_id, Device.tenant_id == tenant_id)
-    ).scalar_one_or_none()
-    if device is None:
-        raise NotFoundError("Dispositivo no encontrado.", code="DEVICE_NOT_FOUND")
-    if ctx.allowed_site_ids is not None and device.site_id not in ctx.allowed_site_ids:
-        raise NotFoundError("Dispositivo no encontrado.", code="DEVICE_NOT_FOUND")
+    device = get_scoped_device(db, ctx, device_id)
     return _to_device_out(device)
 
 
@@ -280,13 +272,11 @@ def update_device(
     db: Session = Depends(get_db),
 ) -> DeviceOut:
     tenant_id = ctx.require_tenant_id()
-    device = db.execute(
-        select(Device).where(Device.id == device_id, Device.tenant_id == tenant_id)
-    ).scalar_one_or_none()
-    if device is None:
-        raise NotFoundError("Dispositivo no encontrado.", code="DEVICE_NOT_FOUND")
+    device = get_scoped_device(db, ctx, device_id)
 
     updates = payload.model_dump(exclude_unset=True)
+    if "site_id" in updates:
+        ensure_site_allowed(ctx, updates["site_id"])
     if "site_id" in updates and updates["site_id"] is not None:
         site = db.execute(
             select(Site).where(
@@ -319,7 +309,7 @@ def update_device(
         resource_id=device.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"updated_fields": sorted(updates.keys())},
     )
     db.flush()
@@ -337,11 +327,7 @@ def revoke_device(
     db: Session = Depends(get_db),
 ) -> DeviceOut:
     tenant_id = ctx.require_tenant_id()
-    device = db.execute(
-        select(Device).where(Device.id == device_id, Device.tenant_id == tenant_id)
-    ).scalar_one_or_none()
-    if device is None:
-        raise NotFoundError("Dispositivo no encontrado.", code="DEVICE_NOT_FOUND")
+    device = get_scoped_device(db, ctx, device_id)
 
     device.status = "revoked"
     device.revoked_at = datetime.now(timezone.utc)
@@ -353,7 +339,7 @@ def revoke_device(
         resource_id=device.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"hostname": device.hostname, "key_fingerprint": device.key_fingerprint},
     )
     db.flush()
@@ -378,7 +364,7 @@ def agent_enroll(
     request: Request,
     db: Session = Depends(get_db),
 ) -> AgentEnrollResponse:
-    ip = _client_ip(request) or "unknown"
+    ip = client_ip(request) or "unknown"
     if not get_state_store().check_rate_limit(f"agent_enroll:{ip}", limit=20, window_seconds=300):
         raise RateLimitError("Demasiados intentos de enrolamiento. Intente más tarde.")
 
@@ -522,7 +508,7 @@ async def agent_heartbeat(
         raise AuthenticationError("Replay detectado (nonce reutilizado).", code="REPLAY_DETECTED")
 
     raw_body = await request.body()
-    ip = _client_ip(request) or "unknown"
+    ip = client_ip(request) or "unknown"
 
     # Resolve device & derived tenant_id strictly from DB
     apply_rls_context(db, tenant_id=None, is_platform_scope=True)

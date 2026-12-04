@@ -20,6 +20,7 @@ from rmm_core.shared.errors import (
     DomainError,
     NotFoundError,
 )
+from rmm_core.shared.http import client_ip
 from rmm_core.shared.rate_limit import get_state_store
 from rmm_core.shared.rls import apply_rls_context
 from rmm_core.shared.security import PLATFORM_ROLES, SecurityContext, decode_token
@@ -34,13 +35,6 @@ _MFA_ENROLLMENT_PATHS = frozenset(
 
 def _ensure_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
 
 
 def get_security_context(
@@ -120,7 +114,7 @@ def get_security_context(
                     resource_id=requested_tenant_id,
                     outcome="denied",
                     actor_id=user.id,
-                    ip_address=_client_ip(request),
+                    ip_address=client_ip(request),
                     metadata={"requested_tenant_id": str(requested_tenant_id)},
                 )
                 db.commit()
@@ -187,7 +181,7 @@ def require_permission(
                 outcome="denied",
                 tenant_id=ctx.tenant_id,
                 actor_id=ctx.user_id,
-                ip_address=_client_ip(request),
+                ip_address=client_ip(request),
                 metadata={"required_permission": permission_code, "role": ctx.role_code},
             )
             db.commit()

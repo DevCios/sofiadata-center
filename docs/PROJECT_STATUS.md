@@ -54,4 +54,5 @@ Etapa 5 permanece `IN_REVIEW`.
 
 - Verificado: `pytest tests/unit` 10/10; consola `tsc --noEmit` y `next build`; `go test ./...`; `go vet` y build `windows/amd64`; `nginx -t` (dev y prod); `ruff`, `mypy`, `bandit -ll`; RLS live 5/5 (PostgreSQL 16).
 - No verificado: Playwright E2E, `go test -race`, diálogo de consentimiento en Windows real.
-- Pendiente: restricción por sucursal incompleta, `X-Forwarded-For` falsificable, resultados de job sobrescribibles, usuarios multiempresa y `JWT_SECRET_KEY` por defecto.
+- Hallazgos altos corregidos el 2026-12-04 (`pytest tests/unit` 15/15, RLS live 5/5, `ruff`, `mypy`, `bandit`).
+- Pendiente: selector de empresas limitado a 25, reutilización de códigos TOTP dentro de su ventana, agente bloquea heartbeats durante jobs largos.

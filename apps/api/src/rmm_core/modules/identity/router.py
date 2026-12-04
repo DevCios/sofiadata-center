@@ -29,18 +29,12 @@ from rmm_core.modules.identity.service import (
 from rmm_core.modules.users.models import User
 from rmm_core.shared.db import get_db
 from rmm_core.shared.errors import AuthenticationError
+from rmm_core.shared.http import client_ip
 from rmm_core.shared.security import SecurityContext
 
 router = APIRouter(prefix="/auth", tags=["Identity & Auth"])
 
 REFRESH_COOKIE_NAME = "rmm_refresh_token"
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
 
 
 def _set_refresh_cookie(response: Response, refresh_token: str | None) -> None:
@@ -69,7 +63,7 @@ def login(
         db,
         email=payload.email,
         password=payload.password,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         user_agent=request.headers.get("user-agent"),
     )
     _set_refresh_cookie(response, result.refresh_token)
@@ -87,7 +81,7 @@ def mfa_verify(
         db,
         challenge_token=payload.mfa_challenge_token,
         code=payload.code,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         user_agent=request.headers.get("user-agent"),
     )
     _set_refresh_cookie(response, result.refresh_token)
@@ -109,7 +103,7 @@ def mfa_confirm(
     ctx: SecurityContext = Depends(get_security_context),
     db: Session = Depends(get_db),
 ) -> MfaConfirmResponse:
-    return confirm_mfa_totp(db, ctx=ctx, code=payload.code, ip_address=_client_ip(request))
+    return confirm_mfa_totp(db, ctx=ctx, code=payload.code, ip_address=client_ip(request))
 
 
 @router.post("/refresh", response_model=TokenResponse)
@@ -126,7 +120,7 @@ def refresh(
     result = rotate_refresh_session(
         db,
         raw_refresh_token=raw_token,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         user_agent=request.headers.get("user-agent"),
     )
     _set_refresh_cookie(response, result.refresh_token)
@@ -140,7 +134,7 @@ def logout(
     ctx: SecurityContext = Depends(get_security_context),
     db: Session = Depends(get_db),
 ) -> None:
-    revoke_current_session(db, ctx=ctx, ip_address=_client_ip(request))
+    revoke_current_session(db, ctx=ctx, ip_address=client_ip(request))
     response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/api/v1/auth")
 
 
@@ -157,7 +151,7 @@ def logout_all(
         actor_id=ctx.user_id,
         tenant_id=ctx.tenant_id,
         reason="logout_all",
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
     )
     response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/api/v1/auth")
 

@@ -9,6 +9,7 @@ from sqlalchemy.engine import CursorResult
 
 from rmm_core.celery_app import celery_app
 from rmm_core.modules.automation.models import AutomationJob
+from rmm_core.modules.automation.service import expire_stale_runs
 from rmm_core.shared.db import get_session_factory
 from rmm_core.shared.rls import apply_rls_context
 
@@ -36,3 +37,15 @@ def promote_due_scheduled_jobs() -> int:
     if promoted > 0:
         logger.info("Promoted %d due scheduled automation jobs to queued.", promoted)
     return promoted
+
+
+@celery_app.task(name="rmm_core.automation.expire_stale_job_runs")
+def expire_stale_job_runs() -> int:
+    """Time out running job runs whose agent never reported a result."""
+    with get_session_factory()() as db:
+        apply_rls_context(db, tenant_id=None, is_platform_scope=True)
+        expired = expire_stale_runs(db, datetime.now(timezone.utc))
+        db.commit()
+    if expired > 0:
+        logger.warning("Expired %d automation job runs without agent result.", expired)
+    return expired

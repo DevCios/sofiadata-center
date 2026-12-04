@@ -13,17 +13,11 @@ from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.sites.models import Site
 from rmm_core.shared.db import get_db, utcnow
 from rmm_core.shared.errors import ConflictError, NotFoundError
+from rmm_core.shared.http import client_ip
 from rmm_core.shared.pagination import PageParams, PaginatedResponse, build_paginated
 from rmm_core.shared.security import SecurityContext
 
 router = APIRouter(tags=["Departments"])
-
-
-def _client_ip(request: Request) -> str | None:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else None
 
 
 @router.get("/sites/{site_id}/departments", response_model=PaginatedResponse[DepartmentOut])
@@ -112,7 +106,7 @@ def create_department(
         resource_id=dept.id,
         tenant_id=ctx.tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"site_id": str(site_id), "code": dept.code, "name": dept.name},
     )
     db.flush()
@@ -152,7 +146,7 @@ def update_department(
         resource_id=dept.id,
         tenant_id=ctx.tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
         metadata={"updated_fields": sorted(updates.keys())},
     )
     db.flush()
@@ -189,6 +183,6 @@ def delete_department(
         resource_id=dept.id,
         tenant_id=ctx.tenant_id,
         actor_id=ctx.user_id,
-        ip_address=_client_ip(request),
+        ip_address=client_ip(request),
     )
     db.commit()
