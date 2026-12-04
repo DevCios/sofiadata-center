@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Activity,
   Building2,
   ClipboardList,
   LayoutDashboard,
@@ -16,7 +17,9 @@ import {
 import { apiRequest } from "@/lib/api-client";
 import { useAppContext } from "@/lib/providers";
 import type {
+  AlertItem,
   AuditLogItem,
+  CriticalDeviceItem,
   DeviceItem,
   EnrollmentTokenCreatedItem,
   PaginatedResponse,
@@ -26,7 +29,7 @@ import type {
 } from "@/lib/types";
 import { AsyncState, Button, Card, Input, StatusBadge } from "@/components/ui/primitives";
 
-type NavSection = "dashboard" | "tenants" | "sites" | "devices" | "users" | "audit";
+type NavSection = "dashboard" | "tenants" | "sites" | "devices" | "monitoring" | "users" | "audit";
 
 export default function ConsoleHomePage() {
   const queryClient = useQueryClient();
@@ -127,6 +130,42 @@ export default function ConsoleHomePage() {
     onError: (err: Error) => setFormError(err.message),
   });
 
+  const criticalDevicesQuery = useQuery({
+    queryKey: ["critical-devices", accessToken, activeTenantId],
+    queryFn: () =>
+      apiRequest<CriticalDeviceItem[]>("/monitoring/critical-devices", {
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    enabled: Boolean(accessToken) && Boolean(activeTenantId) && hasPermission("monitoring:read"),
+  });
+
+  const alertsQuery = useQuery({
+    queryKey: ["alerts", accessToken, activeTenantId],
+    queryFn: () =>
+      apiRequest<PaginatedResponse<AlertItem>>("/alerts", {
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    enabled: Boolean(accessToken) && Boolean(activeTenantId) && hasPermission("alerts:read"),
+  });
+
+  const alertActionMutation = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: "acknowledge" | "resolve" }) =>
+      apiRequest<AlertItem>(`/alerts/${id}/${action}`, {
+        method: "POST",
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    onSuccess: () => {
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["alerts"] });
+      queryClient.invalidateQueries({ queryKey: ["critical-devices"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
   const createTenantMutation = useMutation({
     mutationFn: () =>
       apiRequest<Tenant>("/tenants", {
@@ -194,6 +233,7 @@ export default function ConsoleHomePage() {
     { id: "tenants", label: "Empresas", icon: <Building2 className="h-4 w-4" /> },
     { id: "sites", label: "Sucursales", icon: <MapPin className="h-4 w-4" /> },
     { id: "devices", label: "Dispositivos", icon: <Monitor className="h-4 w-4" /> },
+    { id: "monitoring", label: "Monitoreo y Alertas", icon: <Activity className="h-4 w-4" /> },
     { id: "users", label: "Usuarios y RBAC", icon: <Users className="h-4 w-4" /> },
     { id: "audit", label: "Auditoría", icon: <ClipboardList className="h-4 w-4" /> },
   ];
@@ -555,6 +595,124 @@ export default function ConsoleHomePage() {
                 </div>
               )}
             </Card>
+          )}
+
+          {section === "monitoring" && (
+            <div className="space-y-6">
+              <Card
+                title="Equipos con Recursos Críticos"
+                description="Detección automática de CPU/RAM/Disco sobre umbral (agente nativo o Zabbix Agent 2)"
+              >
+                {!activeTenantId ? (
+                  <p className="text-sm text-slate-600">
+                    Selecciona una empresa activa en la barra superior para consultar monitoreo y alertas.
+                  </p>
+                ) : (
+                  <AsyncState
+                    loading={criticalDevicesQuery.isLoading}
+                    error={criticalDevicesQuery.error}
+                    empty={(criticalDevicesQuery.data?.length ?? 0) === 0}
+                  >
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                          <tr>
+                            <th className="py-2">Hostname</th>
+                            <th className="py-2">CPU</th>
+                            <th className="py-2">RAM</th>
+                            <th className="py-2">Disco</th>
+                            <th className="py-2">Alertas Abiertas</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {(criticalDevicesQuery.data ?? []).map((c) => (
+                            <tr key={c.device_id}>
+                              <td className="py-2.5 font-medium">{c.hostname}</td>
+                              <td className="py-2.5 font-mono text-xs">{c.cpu_percent.toFixed(1)}%</td>
+                              <td className="py-2.5 font-mono text-xs">{c.ram_percent.toFixed(1)}%</td>
+                              <td className="py-2.5 font-mono text-xs">{c.disk_percent.toFixed(1)}%</td>
+                              <td className="py-2.5 font-semibold text-rose-600">{c.open_alerts_count}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </AsyncState>
+                )}
+              </Card>
+
+              <Card title="Alertas de Monitoreo" description="Aisladas por tenant con reconocimiento y resolución auditados">
+                {!activeTenantId ? (
+                  <p className="text-sm text-slate-600">Selecciona una empresa activa para ver sus alertas.</p>
+                ) : (
+                  <AsyncState
+                    loading={alertsQuery.isLoading}
+                    error={alertsQuery.error}
+                    empty={(alertsQuery.data?.items.length ?? 0) === 0}
+                  >
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                          <tr>
+                            <th className="py-2">Alerta</th>
+                            <th className="py-2">Severidad</th>
+                            <th className="py-2">Estado</th>
+                            <th className="py-2">Acciones</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {(alertsQuery.data?.items ?? []).map((a) => (
+                            <tr key={a.id}>
+                              <td className="py-2.5">
+                                <p className="font-medium">{a.title}</p>
+                                <p className="text-xs text-slate-500">{a.message}</p>
+                              </td>
+                              <td className="py-2.5">
+                                <StatusBadge status={a.severity === "critical" ? "denied" : "pending"} />
+                              </td>
+                              <td className="py-2.5">
+                                <StatusBadge
+                                  status={
+                                    a.status === "resolved"
+                                      ? "active"
+                                      : a.status === "acknowledged"
+                                        ? "pending"
+                                        : "denied"
+                                  }
+                                />
+                              </td>
+                              <td className="py-2.5">
+                                {hasPermission("alerts:manage") && a.status !== "resolved" && (
+                                  <div className="flex gap-2">
+                                    {a.status === "open" && (
+                                      <Button
+                                        variant="secondary"
+                                        onClick={() =>
+                                          alertActionMutation.mutate({ id: a.id, action: "acknowledge" })
+                                        }
+                                      >
+                                        Reconocer
+                                      </Button>
+                                    )}
+                                    <Button
+                                      onClick={() =>
+                                        alertActionMutation.mutate({ id: a.id, action: "resolve" })
+                                      }
+                                    >
+                                      Resolver
+                                    </Button>
+                                  </div>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </AsyncState>
+                )}
+              </Card>
+            </div>
           )}
 
           {section === "audit" && (

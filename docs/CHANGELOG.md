@@ -6,6 +6,14 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — Etapa 3 (Inventario, Monitoreo y Alertas + Zabbix Agent 2) — 2026-12-03
+- Creada migración Alembic `0003_stage3_monitoring_rls` con tablas `device_inventories`, `device_metrics` y `alerts`, constraint `uq_devices_id_tenant_id`, FKs compuestas `(device_id, tenant_id)` y políticas PostgreSQL RLS fail-closed para `rmm_app`.
+- Implementado puerto de dominio `MonitoringProvider` y adaptador `ZabbixAgent2Adapter` (`apps/api/src/rmm_core/modules/integrations/`) conforme a ADR-0006 sin código AGPLv3 embebido.
+- Implementado módulo `rmm_core/modules/monitoring/`: ingesta firmada Ed25519 (`/api/v1/agent/inventory`, `/api/v1/agent/metrics`), evaluación automática de umbrales CPU/RAM/Disco con creación/actualización/auto-resolución de alertas, detección de equipos críticos (`/api/v1/monitoring/critical-devices`) y reconocimiento/resolución auditados (`/api/v1/alerts/{id}/acknowledge|resolve`).
+- Extendido el agente Go (`agent/internal/telemetry/`) con recolección de inventario base, sonda externa desacoplada a `zabbix_agent2 -t` (cero fusión de código) y envío firmado Ed25519 en cada ciclo.
+- Añadida pestaña **Monitoreo y Alertas** en Consola Web (`apps/web/`) con equipos con recursos críticos y gestión de alertas.
+- Verificación completa: `pytest` 10/10 (incluyendo 3 suites RLS en vivo en PostgreSQL 16), `go test -race ./...` en 4 paquetes + build `endpoint-agent.exe` (`5.9 MB`), E2E en vivo Go→NGINX→API→PG16 y Playwright E2E regresión.
+
 ### Added — Etapa 2 (Endpoint Agent — Go + Windows) — 2026-12-03
 - Creada migración Alembic `0002_stage2_devices_rls` con tablas `enrollment_tokens` y `devices`, FKs compuestas `(site_id, tenant_id)` / `(department_id, tenant_id)` y políticas PostgreSQL RLS fail-closed para `rmm_app`.
 - Implementado módulo `rmm_core/modules/devices/` con permisos RBAC (`devices:read`, `devices:enroll`, `devices:update`, `devices:revoke`), emisión/revocación de tokens de enrolamiento, protocolo criptográfico Ed25519 (`/api/v1/agent/enroll`, `/api/v1/agent/heartbeat`), protección anti-replay atómica en Redis (`nonce` + ventana ±60s), revocación inmediata (`401 DEVICE_REVOKED`) y tarea periódica Celery Beat `mark_stale_devices_offline`.

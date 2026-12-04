@@ -11,6 +11,7 @@ import (
 	"rmm/endpoint-agent/internal/client"
 	"rmm/endpoint-agent/internal/identity"
 	"rmm/endpoint-agent/internal/supervisor"
+	"rmm/endpoint-agent/internal/telemetry"
 )
 
 // Runner executes the periodic heartbeat and component supervision loop.
@@ -33,13 +34,24 @@ func (r *Runner) SendOnce(ctx context.Context) (*client.HeartbeatResponse, error
 	if uptime < 0 {
 		uptime = 0
 	}
-	return r.Client.Heartbeat(ctx, r.State, client.HeartbeatRequest{
+	resp, err := r.Client.Heartbeat(ctx, r.State, client.HeartbeatRequest{
 		Hostname:      hostname,
 		OSVersion:     runtime.GOOS + "/" + runtime.GOARCH,
 		AgentVersion:  r.AgentVersion,
 		UptimeSeconds: uptime,
 		Components:    components,
 	})
+	if err != nil {
+		return nil, err
+	}
+	// Report baseline inventory & metrics telemetry on each cycle
+	if invErr := r.Client.SendInventory(ctx, r.State, telemetry.CollectInventory(hostname)); invErr != nil {
+		log.Printf("WARN: inventory report failed: %v", invErr)
+	}
+	if metErr := r.Client.SendMetrics(ctx, r.State, telemetry.CollectMetrics(ctx)); metErr != nil {
+		log.Printf("WARN: metrics report failed: %v", metErr)
+	}
+	return resp, nil
 }
 
 // RunLoop runs until ctx is canceled or device identity is revoked.

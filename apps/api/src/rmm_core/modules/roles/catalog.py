@@ -40,6 +40,9 @@ SYSTEM_PERMISSIONS: tuple[PermissionSeed, ...] = (
     PermissionSeed("devices:enroll", "devices", "Emitir y revocar tokens de enrolamiento de agentes"),
     PermissionSeed("devices:update", "devices", "Actualizar asignación de sucursal, departamento y metadatos de dispositivos"),
     PermissionSeed("devices:revoke", "devices", "Revocar la identidad criptográfica de dispositivos"),
+    PermissionSeed("monitoring:read", "monitoring", "Consultar inventario HW/SW y métricas históricas de endpoints"),
+    PermissionSeed("alerts:read", "alerts", "Consultar alertas generadas por monitoreo"),
+    PermissionSeed("alerts:manage", "alerts", "Reconocer y resolver alertas de monitoreo"),
 )
 
 ALL_PERMISSION_CODES = tuple(p.code for p in SYSTEM_PERMISSIONS)
@@ -72,6 +75,9 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "devices:enroll",
             "devices:update",
             "devices:revoke",
+            "monitoring:read",
+            "alerts:read",
+            "alerts:manage",
         ),
     ),
     RoleSeed(
@@ -98,6 +104,9 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "devices:enroll",
             "devices:update",
             "devices:revoke",
+            "monitoring:read",
+            "alerts:read",
+            "alerts:manage",
         ),
     ),
     RoleSeed(
@@ -113,6 +122,9 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "roles:read",
             "devices:read",
             "devices:enroll",
+            "monitoring:read",
+            "alerts:read",
+            "alerts:manage",
         ),
     ),
     RoleSeed(
@@ -126,6 +138,8 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "departments:read",
             "roles:read",
             "devices:read",
+            "monitoring:read",
+            "alerts:read",
         ),
     ),
 )

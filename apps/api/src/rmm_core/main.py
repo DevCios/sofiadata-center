@@ -16,6 +16,7 @@ from rmm_core.modules.audit.router import router as audit_router
 from rmm_core.modules.departments.router import router as departments_router
 from rmm_core.modules.devices.router import router as devices_router
 from rmm_core.modules.identity.router import router as identity_router
+from rmm_core.modules.monitoring.router import router as monitoring_router
 from rmm_core.modules.roles.router import router as roles_router
 from rmm_core.modules.sites.router import router as sites_router
 from rmm_core.modules.tenants.router import router as tenants_router
@@ -109,6 +110,7 @@ def create_app() -> FastAPI:
     app.include_router(roles_router, prefix=api_prefix)
     app.include_router(audit_router, prefix=api_prefix)
     app.include_router(devices_router, prefix=api_prefix)
+    app.include_router(monitoring_router, prefix=api_prefix)
 
     return app
 

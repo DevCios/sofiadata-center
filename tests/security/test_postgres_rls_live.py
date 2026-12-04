@@ -126,3 +126,57 @@ def test_rls_devices_and_enrollment_tokens_isolation() -> None:
         rows = [str(r[0]) for r in conn.execute(text("SELECT id FROM devices")).all()]
         assert dev_a in rows
         assert dev_b not in rows
+
+
+def test_rls_monitoring_inventory_metrics_and_alerts_isolation() -> None:
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    tenant_a = str(uuid.uuid4())
+    tenant_b = str(uuid.uuid4())
+    dev_a = str(uuid.uuid4())
+    dev_b = str(uuid.uuid4())
+    alert_a = str(uuid.uuid4())
+    alert_b = str(uuid.uuid4())
+
+    with migrator.begin() as conn:
+        conn.execute(
+            text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
+            [
+                {"id": tenant_a, "slug": f"mon-rls-a-{tenant_a[:8]}", "name": "Mon RLS A"},
+                {"id": tenant_b, "slug": f"mon-rls-b-{tenant_b[:8]}", "name": "Mon RLS B"},
+            ],
+        )
+        conn.execute(
+            text(
+                "INSERT INTO devices (id, tenant_id, hostname, os_family, public_key_ed25519, key_fingerprint) "
+                "VALUES (:id, :tid, :host, 'windows', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', :fp)"
+            ),
+            [
+                {"id": dev_a, "tid": tenant_a, "host": "MON-A", "fp": uuid.uuid4().hex + uuid.uuid4().hex},
+                {"id": dev_b, "tid": tenant_b, "host": "MON-B", "fp": uuid.uuid4().hex + uuid.uuid4().hex},
+            ],
+        )
+        conn.execute(
+            text(
+                "INSERT INTO alerts (id, tenant_id, device_id, metric_name, severity, status, title, message, metric_value, threshold_value) "
+                "VALUES (:id, :tid, :did, 'cpu_percent', 'critical', 'open', 'CPU High', '95%', 95.0, 90.0)"
+            ),
+            [
+                {"id": alert_a, "tid": tenant_a, "did": dev_a},
+                {"id": alert_b, "tid": tenant_b, "did": dev_b},
+            ],
+        )
+
+    # Fail-closed without tenant context
+    with app_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM alerts")).scalar_one() == 0
+
+    # Tenant A sees ONLY alert_a
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": tenant_a})
+        rows = [str(r[0]) for r in conn.execute(text("SELECT id FROM alerts")).all()]
+        assert alert_a in rows
+        assert alert_b not in rows

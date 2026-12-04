@@ -1,8 +1,8 @@
 # Estado del Proyecto — SOFIA DATA
 
 - **Última actualización:** 2026-12-03
-- **Etapa activa:** Etapa 2 — Endpoint Agent *(cerrada)* → Lista para Etapa 3
-- **Estado de Etapa 2:** `COMPLETED` *(aprobada explícitamente por el usuario el 2026-12-03 tras verificación en vivo: migración `0002_stage2_devices_rls`, API Ed25519 + anti-replay + RLS, agente Go + build `windows/amd64` + WiX v5 MSI, consola Web Dispositivos y E2E en vivo Go→NGINX→API→PG16)*
+- **Etapa activa:** Etapa 3 — Inventario y Monitoreo *(cerrada)* → Lista para Etapa 4
+- **Estado de Etapa 3:** `COMPLETED` *(aprobada explícitamente por el usuario el 2026-12-03 tras verificación en vivo: migración `0003_stage3_monitoring_rls`, puerto `MonitoringProvider` + `ZabbixAgent2Adapter`, inventario HW/SW, historial de métricas, alertas con auto-resolución y auditoría, sonda externa `zabbix_agent2` en agente Go, UI Web Monitoreo y Alertas, `pytest` 10/10 incluyendo RLS live y Go `-race` + E2E en vivo)*
 - **Skill maestro activo:** `sofia-data-engineering`
 
 ---
@@ -13,9 +13,9 @@
 | :---: | :--- | :---: | :---: | :--- |
 | **0** | Arquitectura y preparación | `COMPLETED` | S0.1 (Cerrado) | Aprobada explícitamente por el usuario el 2026-12-03. ADRs `0001`–`0006` aceptados. |
 | **1** | Core y Multi-Tenancy | `COMPLETED` | S1.1–S1.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`0a3a333`). |
-| **2** | Endpoint Agent | `COMPLETED` | S2.1–S2.4 (Cerrados) | Aprobada por el usuario el 2026-12-03. Backend `devices` + migración `0002` + RLS en vivo, agente Go (`go test -race` + build `endpoint-agent.exe` 5.9 MB), WiX v5 MSI (`Product.wxs`), UI Web Dispositivos y prueba live E2E Go→NGINX→API→PG16 verificados. |
-| **3** | Inventario y Monitoreo | `PENDING` | — | Lista para iniciar previa autorización explícita del usuario (integración Zabbix Agent 2 + inventario HW/SW + métricas + alertas). |
-| **4** | Remote Access | `PENDING` | — | Integración MeshCentral (pendiente). |
+| **2** | Endpoint Agent | `COMPLETED` | S2.1–S2.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`70a8efb`). |
+| **3** | Inventario y Monitoreo | `COMPLETED` | S3.1–S3.4 (Cerrados) | Aprobada por el usuario el 2026-12-03. Backend `monitoring` + `ZabbixAgent2Adapter` (ADR-0006) + migración `0003` + RLS en vivo, agente Go `telemetry` (`go test -race` + build `windows/amd64`), UI Web Monitoreo y Alertas, `pytest` 10/10 y E2E en vivo verificados. |
+| **4** | Remote Access | `PENDING` | — | Lista para iniciar previa autorización explícita del usuario (integración desacoplada con MeshCentral). |
 | **5** | Automation Engine | `PENDING` | — | PowerShell 7 controlado, Policy & Approval Engine. |
 | **6** | Software y Patch Management | `PENDING` | — | WinGet + Windows Update. |
 | **7** | Gestión avanzada | `PENDING` | — | Network Monitoring (SNMP), tickets/SLA, reporting, Ansible. |

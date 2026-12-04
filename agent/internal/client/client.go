@@ -15,6 +15,7 @@ import (
 
 	"rmm/endpoint-agent/internal/identity"
 	"rmm/endpoint-agent/internal/supervisor"
+	"rmm/endpoint-agent/internal/telemetry"
 )
 
 var (
@@ -156,4 +157,52 @@ func (c *Client) Heartbeat(ctx context.Context, st *identity.State, req Heartbea
 		return nil, fmt.Errorf("decode heartbeat response: %w", err)
 	}
 	return &out, nil
+}
+
+func (c *Client) postSignedJSON(ctx context.Context, st *identity.State, apiPath string, payload any) error {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("marshal payload: %w", err)
+	}
+	endpoint := c.baseURL + apiPath
+	parsedURL, err := url.Parse(endpoint)
+	if err != nil {
+		return fmt.Errorf("parse url: %w", err)
+	}
+	headers, err := st.SignRequest(http.MethodPost, parsedURL.Path, body, time.Now().UTC())
+	if err != nil {
+		return fmt.Errorf("sign request: %w", err)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		httpReq.Header.Set(k, v)
+	}
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return fmt.Errorf("request %s failed: %w", apiPath, err)
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return fmt.Errorf("%w: %s", ErrRevokedOrUnauthorized, strings.TrimSpace(string(respBody)))
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("%s failed with HTTP %d: %s", apiPath, resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
+	return nil
+}
+
+// SendInventory posts the endpoint hardware/software snapshot signed with Ed25519.
+func (c *Client) SendInventory(ctx context.Context, st *identity.State, snap telemetry.InventorySnapshot) error {
+	return c.postSignedJSON(ctx, st, "/api/v1/agent/inventory", snap)
+}
+
+// SendMetrics posts system resource metrics (native or Zabbix Agent 2) signed with Ed25519.
+func (c *Client) SendMetrics(ctx context.Context, st *identity.State, snap telemetry.MetricsSnapshot) error {
+	return c.postSignedJSON(ctx, st, "/api/v1/agent/metrics", snap)
 }

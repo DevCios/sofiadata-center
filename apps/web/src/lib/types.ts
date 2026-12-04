@@ -156,3 +156,41 @@ export interface EnrollmentTokenCreatedItem {
   uses_count: number;
   expires_at: string;
 }
+
+export interface AlertItem {
+  id: string;
+  tenant_id: string;
+  device_id: string;
+  metric_name: string;
+  severity: "warning" | "critical";
+  status: "open" | "acknowledged" | "resolved";
+  title: string;
+  message: string;
+  metric_value: number;
+  threshold_value: number;
+  created_at: string;
+}
+
+export interface CriticalDeviceItem {
+  device_id: string;
+  hostname: string;
+  status: string;
+  cpu_percent: number;
+  ram_percent: number;
+  disk_percent: number;
+  open_alerts_count: number;
+  collected_at: string;
+}
+
+export interface DeviceMetricSampleItem {
+  id: string;
+  device_id: string;
+  source: string;
+  cpu_percent: number;
+  ram_percent: number;
+  disk_percent: number;
+  net_rx_bytes: number;
+  net_tx_bytes: number;
+  process_count: number;
+  collected_at: string;
+}

@@ -11,6 +11,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
 )
@@ -61,6 +62,7 @@ class EnrollmentToken(Base):
 class Device(Base, TimestampMixin):
     __tablename__ = "devices"
     __table_args__ = (
+        UniqueConstraint("id", "tenant_id", name="uq_devices_id_tenant_id"),
         ForeignKeyConstraint(
             ["site_id", "tenant_id"],
             ["sites.id", "sites.tenant_id"],
