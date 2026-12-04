@@ -6,6 +6,10 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Fixed — 2026-12-04 (CI de seguridad)
+- `CI Security & Secrets Scanning` nunca había pasado: `aquasecurity/trivy-action@0.28.0` ya no existe. Acciones fijadas por hash de commit (`trivy-action` v0.36.0, `gitleaks-action` v2.3.9).
+- Consola: `postcss` 8.4.31 anidado en Next.js (CVE-2026-45623 y CVE-2026-73646, HIGH) sustituido por el `postcss` 8.5.34 del proyecto mediante `overrides`.
+
 ### Changed — 2026-12-04 (MFA y dependencias)
 - Alta de MFA: código QR generado en el navegador con `qrcode.react` (la clave no sale a servicios externos); la clave manual queda como alternativa. El alta se solicita una sola vez aunque React ejecute los efectos dos veces.
 - Códigos de recuperación MFA utilizables: se muestran una vez al activar MFA, permiten entrar una sola vez (`auth.mfa_recovery_code_used` en auditoría) y la consola ofrece configurar un autenticador nuevo, que reemplaza los códigos anteriores. El MFA no se desactiva al usarlos.
