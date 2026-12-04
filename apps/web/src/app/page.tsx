@@ -14,12 +14,15 @@ import {
   Shield,
   Terminal,
   Users,
+  Zap,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api-client";
 import { useAppContext } from "@/lib/providers";
 import type {
   AlertItem,
   AuditLogItem,
+  AutomationJobItem,
+  AutomationScriptItem,
   CriticalDeviceItem,
   DeviceItem,
   EnrollmentTokenCreatedItem,
@@ -39,6 +42,7 @@ type NavSection =
   | "devices"
   | "monitoring"
   | "remote"
+  | "automation"
   | "users"
   | "audit";
 
@@ -64,6 +68,12 @@ export default function ConsoleHomePage() {
   const [remoteMode, setRemoteMode] = useState<"desktop" | "terminal" | "files">("desktop");
   const [remoteAccessType, setRemoteAccessType] = useState<"attended" | "unattended">("attended");
   const [remoteReason, setRemoteReason] = useState("");
+  const [scriptName, setScriptName] = useState("");
+  const [scriptBody, setScriptBody] = useState("Get-ComputerInfo | Select-Object CsName, OsName");
+  const [scriptRisk, setScriptRisk] = useState<"low" | "medium" | "high" | "critical">("low");
+  const [jobScriptId, setJobScriptId] = useState("");
+  const [jobDeviceId, setJobDeviceId] = useState("");
+  const [jobName, setJobName] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
 
   const tenantsQuery = useQuery({
@@ -255,6 +265,75 @@ export default function ConsoleHomePage() {
     onError: (err: Error) => setFormError(err.message),
   });
 
+  const scriptsQuery = useQuery({
+    queryKey: ["automation-scripts", accessToken, activeTenantId],
+    queryFn: () =>
+      apiRequest<PaginatedResponse<AutomationScriptItem>>("/automation/scripts", {
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    enabled: Boolean(accessToken) && Boolean(activeTenantId) && hasPermission("automation:read"),
+  });
+
+  const jobsQuery = useQuery({
+    queryKey: ["automation-jobs", accessToken, activeTenantId],
+    queryFn: () =>
+      apiRequest<PaginatedResponse<AutomationJobItem>>("/automation/jobs", {
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    enabled: Boolean(accessToken) && Boolean(activeTenantId) && hasPermission("automation:read"),
+  });
+
+  const createScriptMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<AutomationScriptItem>("/automation/scripts", {
+        method: "POST",
+        token: accessToken,
+        tenantId: activeTenantId,
+        body: { name: scriptName, shell: "pwsh", body: scriptBody, risk_level: scriptRisk },
+      }),
+    onSuccess: () => {
+      setScriptName("");
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["automation-scripts"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
+  const createJobMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<AutomationJobItem>("/automation/jobs", {
+        method: "POST",
+        token: accessToken,
+        tenantId: activeTenantId,
+        body: { script_id: jobScriptId, name: jobName, device_ids: [jobDeviceId] },
+      }),
+    onSuccess: () => {
+      setJobName("");
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["automation-jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
+  const jobActionMutation = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: "approve" | "cancel" }) =>
+      apiRequest<AutomationJobItem>(`/automation/jobs/${id}/${action}`, {
+        method: "POST",
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    onSuccess: () => {
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["automation-jobs"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
   const createTenantMutation = useMutation({
     mutationFn: () =>
       apiRequest<Tenant>("/tenants", {
@@ -324,6 +403,7 @@ export default function ConsoleHomePage() {
     { id: "devices", label: "Dispositivos", icon: <Monitor className="h-4 w-4" /> },
     { id: "monitoring", label: "Monitoreo y Alertas", icon: <Activity className="h-4 w-4" /> },
     { id: "remote", label: "Acceso Remoto", icon: <Terminal className="h-4 w-4" /> },
+    { id: "automation", label: "Automatización", icon: <Zap className="h-4 w-4" /> },
     { id: "users", label: "Usuarios y RBAC", icon: <Users className="h-4 w-4" /> },
     { id: "audit", label: "Auditoría", icon: <ClipboardList className="h-4 w-4" /> },
   ];
@@ -973,6 +1053,190 @@ export default function ConsoleHomePage() {
                           </tbody>
                         </table>
                       </div>
+                    </AsyncState>
+                  </div>
+                )}
+              </Card>
+            </div>
+          )}
+
+          {section === "automation" && (
+            <div className="space-y-6">
+              <Card
+                title="Automation Engine — Biblioteca de Scripts (PowerShell 7)"
+                description="Scripts verificados con SHA-256, niveles de riesgo y aprobaciones obligatorias"
+              >
+                {!activeTenantId ? (
+                  <p className="text-sm text-slate-600">
+                    Selecciona una empresa activa en la barra superior para gestionar automatizaciones.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {hasPermission("automation:write") && (
+                      <div className="space-y-3 rounded-lg border border-slate-200 bg-slate-50 p-4">
+                        <div className="grid gap-3 md:grid-cols-3">
+                          <Input
+                            placeholder="Nombre del script (ej. Limpiar Temp)"
+                            value={scriptName}
+                            onChange={(e) => setScriptName(e.target.value)}
+                          />
+                          <select
+                            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                            value={scriptRisk}
+                            onChange={(e) =>
+                              setScriptRisk(e.target.value as "low" | "medium" | "high" | "critical")
+                            }
+                          >
+                            <option value="low">Riesgo Bajo</option>
+                            <option value="medium">Riesgo Medio</option>
+                            <option value="high">Riesgo Alto (requiere aprobación)</option>
+                            <option value="critical">Riesgo Crítico (requiere aprobación)</option>
+                          </select>
+                          <Button
+                            onClick={() => createScriptMutation.mutate()}
+                            disabled={scriptName.trim().length < 2 || createScriptMutation.isPending}
+                          >
+                            Guardar script
+                          </Button>
+                        </div>
+                        <textarea
+                          className="w-full rounded-lg border border-slate-300 bg-white p-2 font-mono text-xs"
+                          rows={3}
+                          value={scriptBody}
+                          onChange={(e) => setScriptBody(e.target.value)}
+                        />
+                      </div>
+                    )}
+
+                    <AsyncState
+                      loading={scriptsQuery.isLoading}
+                      error={scriptsQuery.error}
+                      empty={(scriptsQuery.data?.items.length ?? 0) === 0}
+                    >
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                          <tr>
+                            <th className="py-2">Script</th>
+                            <th className="py-2">Riesgo</th>
+                            <th className="py-2">SHA-256</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {(scriptsQuery.data?.items ?? []).map((sc) => (
+                            <tr key={sc.id}>
+                              <td className="py-2.5 font-medium">{sc.name}</td>
+                              <td className="py-2.5 text-xs uppercase">{sc.risk_level}</td>
+                              <td className="py-2.5 font-mono text-xs text-slate-500">
+                                {sc.sha256_hash.slice(0, 16)}…
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </AsyncState>
+                  </div>
+                )}
+              </Card>
+
+              <Card title="Despacho de Tareas y Aprobaciones" description="Ejecución controlada, concurrencia y auditoría">
+                {!activeTenantId ? (
+                  <p className="text-sm text-slate-600">Selecciona una empresa activa para ver o despachar tareas.</p>
+                ) : (
+                  <div className="space-y-4">
+                    {hasPermission("automation:write") && (
+                      <div className="grid gap-3 rounded-lg border border-slate-200 p-4 md:grid-cols-4">
+                        <select
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          value={jobScriptId}
+                          onChange={(e) => setJobScriptId(e.target.value)}
+                        >
+                          <option value="">Seleccionar script...</option>
+                          {(scriptsQuery.data?.items ?? []).map((sc) => (
+                            <option key={sc.id} value={sc.id}>
+                              {sc.name} ({sc.risk_level})
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          value={jobDeviceId}
+                          onChange={(e) => setJobDeviceId(e.target.value)}
+                        >
+                          <option value="">Seleccionar dispositivo...</option>
+                          {(devicesQuery.data?.items ?? [])
+                            .filter((d) => d.status !== "revoked")
+                            .map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.hostname}
+                              </option>
+                            ))}
+                        </select>
+                        <Input
+                          placeholder="Nombre de la ejecución"
+                          value={jobName}
+                          onChange={(e) => setJobName(e.target.value)}
+                        />
+                        <Button
+                          onClick={() => createJobMutation.mutate()}
+                          disabled={!jobScriptId || !jobDeviceId || jobName.trim().length < 2}
+                        >
+                          Despachar tarea
+                        </Button>
+                      </div>
+                    )}
+
+                    <AsyncState
+                      loading={jobsQuery.isLoading}
+                      error={jobsQuery.error}
+                      empty={(jobsQuery.data?.items.length ?? 0) === 0}
+                    >
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                          <tr>
+                            <th className="py-2">Tarea</th>
+                            <th className="py-2">Estado</th>
+                            <th className="py-2">Acciones</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {(jobsQuery.data?.items ?? []).map((j) => (
+                            <tr key={j.id}>
+                              <td className="py-2.5 font-medium">{j.name}</td>
+                              <td className="py-2.5">
+                                <StatusBadge
+                                  status={
+                                    j.status === "completed"
+                                      ? "active"
+                                      : j.status === "awaiting_approval" || j.status === "queued"
+                                        ? "pending"
+                                        : "denied"
+                                  }
+                                />
+                              </td>
+                              <td className="py-2.5">
+                                <div className="flex gap-2">
+                                  {j.status === "awaiting_approval" && hasPermission("automation:approve") && (
+                                    <Button
+                                      onClick={() => jobActionMutation.mutate({ id: j.id, action: "approve" })}
+                                    >
+                                      Aprobar
+                                    </Button>
+                                  )}
+                                  {(j.status === "awaiting_approval" || j.status === "queued" || j.status === "scheduled") &&
+                                    hasPermission("automation:write") && (
+                                      <Button
+                                        variant="secondary"
+                                        onClick={() => jobActionMutation.mutate({ id: j.id, action: "cancel" })}
+                                      >
+                                        Cancelar
+                                      </Button>
+                                    )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </AsyncState>
                   </div>
                 )}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"rmm/endpoint-agent/internal/executor"
 	"rmm/endpoint-agent/internal/identity"
 	"rmm/endpoint-agent/internal/supervisor"
 	"rmm/endpoint-agent/internal/telemetry"
@@ -205,4 +206,49 @@ func (c *Client) SendInventory(ctx context.Context, st *identity.State, snap tel
 // SendMetrics posts system resource metrics (native or Zabbix Agent 2) signed with Ed25519.
 func (c *Client) SendMetrics(ctx context.Context, st *identity.State, snap telemetry.MetricsSnapshot) error {
 	return c.postSignedJSON(ctx, st, "/api/v1/agent/metrics", snap)
+}
+
+// PollJobs requests authorized pending automation jobs for this device.
+func (c *Client) PollJobs(ctx context.Context, st *identity.State) ([]executor.JobSpec, error) {
+	body := []byte("{}")
+	endpoint := c.baseURL + "/api/v1/agent/jobs/poll"
+	parsedURL, err := url.Parse(endpoint)
+	if err != nil {
+		return nil, fmt.Errorf("parse poll url: %w", err)
+	}
+	headers, err := st.SignRequest(http.MethodPost, parsedURL.Path, body, time.Now().UTC())
+	if err != nil {
+		return nil, fmt.Errorf("sign poll request: %w", err)
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("build poll request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	for k, v := range headers {
+		httpReq.Header.Set(k, v)
+	}
+	resp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("poll jobs failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return nil, fmt.Errorf("%w: %s", ErrRevokedOrUnauthorized, strings.TrimSpace(string(respBody)))
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("poll jobs failed with HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
+	}
+	var jobs []executor.JobSpec
+	if err := json.Unmarshal(respBody, &jobs); err != nil {
+		return nil, fmt.Errorf("decode polled jobs: %w", err)
+	}
+	return jobs, nil
+}
+
+// ReportJobResult posts the signed execution outcome of an automation job run.
+func (c *Client) ReportJobResult(ctx context.Context, st *identity.State, runID string, res executor.Result) error {
+	return c.postSignedJSON(ctx, st, "/api/v1/agent/jobs/"+runID+"/result", res)
 }

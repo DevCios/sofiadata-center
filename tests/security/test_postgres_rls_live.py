@@ -222,3 +222,45 @@ def test_rls_remote_access_policies_and_sessions_isolation() -> None:
         rows = [str(r[0]) for r in conn.execute(text("SELECT id FROM remote_access_policies")).all()]
         assert pol_a in rows
         assert pol_b not in rows
+
+
+def test_rls_automation_scripts_and_jobs_isolation() -> None:
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    tenant_a = str(uuid.uuid4())
+    tenant_b = str(uuid.uuid4())
+    scr_a = str(uuid.uuid4())
+    scr_b = str(uuid.uuid4())
+
+    with migrator.begin() as conn:
+        conn.execute(
+            text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
+            [
+                {"id": tenant_a, "slug": f"auto-rls-a-{tenant_a[:8]}", "name": "Auto RLS A"},
+                {"id": tenant_b, "slug": f"auto-rls-b-{tenant_b[:8]}", "name": "Auto RLS B"},
+            ],
+        )
+        conn.execute(
+            text(
+                "INSERT INTO automation_scripts (id, tenant_id, name, shell, body, sha256_hash) "
+                "VALUES (:id, :tid, :name, 'pwsh', 'Write-Output 1', :h)"
+            ),
+            [
+                {"id": scr_a, "tid": tenant_a, "name": "Script A", "h": "a" * 64},
+                {"id": scr_b, "tid": tenant_b, "name": "Script B", "h": "b" * 64},
+            ],
+        )
+
+    # Fail-closed without tenant context
+    with app_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM automation_scripts")).scalar_one() == 0
+
+    # Tenant A sees ONLY scr_a
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": tenant_a})
+        rows = [str(r[0]) for r in conn.execute(text("SELECT id FROM automation_scripts")).all()]
+        assert scr_a in rows
+        assert scr_b not in rows

@@ -46,6 +46,9 @@ SYSTEM_PERMISSIONS: tuple[PermissionSeed, ...] = (
     PermissionSeed("remote:connect", "remote_access", "Solicitar y abrir sesiones de soporte remoto autorizadas"),
     PermissionSeed("remote:manage", "remote_access", "Consultar, finalizar y revocar sesiones de acceso remoto"),
     PermissionSeed("remote:policy_write", "remote_access", "Configurar políticas de consentimiento y acceso desatendido por tenant"),
+    PermissionSeed("automation:read", "automation", "Consultar biblioteca de scripts, jobs y resultados de ejecución"),
+    PermissionSeed("automation:write", "automation", "Crear scripts y programar/ejecutar tareas de automatización"),
+    PermissionSeed("automation:approve", "automation", "Aprobar o rechazar tareas críticas y masivas de automatización"),
 )
 
 ALL_PERMISSION_CODES = tuple(p.code for p in SYSTEM_PERMISSIONS)
@@ -84,6 +87,9 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "remote:connect",
             "remote:manage",
             "remote:policy_write",
+            "automation:read",
+            "automation:write",
+            "automation:approve",
         ),
     ),
     RoleSeed(
@@ -116,6 +122,9 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "remote:connect",
             "remote:manage",
             "remote:policy_write",
+            "automation:read",
+            "automation:write",
+            "automation:approve",
         ),
     ),
     RoleSeed(
@@ -136,6 +145,8 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "alerts:manage",
             "remote:connect",
             "remote:manage",
+            "automation:read",
+            "automation:write",
         ),
     ),
     RoleSeed(
@@ -151,6 +162,7 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "devices:read",
             "monitoring:read",
             "alerts:read",
+            "automation:read",
         ),
     ),
 )

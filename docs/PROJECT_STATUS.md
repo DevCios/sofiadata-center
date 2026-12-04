@@ -1,8 +1,8 @@
 # Estado del Proyecto — SOFIA DATA
 
 - **Última actualización:** 2026-12-03
-- **Etapa activa:** Etapa 4 — Acceso Remoto *(cerrada)* → Lista para Etapa 5
-- **Estado de Etapa 4:** `COMPLETED` *(aprobada explícitamente por el usuario el 2026-12-03 tras verificación en vivo: migración `0004_stage4_remote_access_rls`, puerto `RemoteAccessProvider` + `MeshCentralAdapter`, políticas de consentimiento y acceso desatendido por tenant, revocación y auditoría de sesiones, config MeshCentral + perfil Compose `remote`, UI Web Acceso Remoto, `pytest` 12/12 incluyendo 4 suites RLS live y Playwright E2E)*
+- **Etapa activa:** Etapa 5 — Automation Engine
+- **Estado de Etapa 5:** `IN_REVIEW` *(implementación y verificación en vivo completas: migración `0005_stage5_automation_rls`, Script Library con SHA-256, validación de parámetros, Job Dispatcher con concurrencia y programación Celery Beat, Policy & Approval Engine, ejecutor controlado PowerShell 7/`sh` en agente Go con verificación SHA-256, UI Web Automatización, `pytest` 14/14 incluyendo 5 suites RLS live en PostgreSQL 16, Go 5/5 `-race` + build `windows/amd64` y Playwright E2E; esperando aprobación explícita del usuario para cerrar Etapa 5 y pasar a Etapa 6)*
 - **Skill maestro activo:** `sofia-data-engineering`
 
 ---
@@ -15,8 +15,8 @@
 | **1** | Core y Multi-Tenancy | `COMPLETED` | S1.1–S1.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`0a3a333`). |
 | **2** | Endpoint Agent | `COMPLETED` | S2.1–S2.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`70a8efb`). |
 | **3** | Inventario y Monitoreo | `COMPLETED` | S3.1–S3.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`e2c3d6b`). |
-| **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03. Backend `remote_access` + `MeshCentralAdapter` (ADR-0006) + migración `0004` + RLS live, config `infrastructure/meshcentral/config.json` + perfil Compose `remote`, UI Web Acceso Remoto, `pytest` 12/12 y Playwright E2E verificados. |
-| **5** | Automation Engine | `PENDING` | — | Lista para iniciar previa autorización explícita del usuario (PowerShell 7 controlado, Script Library, Job Dispatcher, Scheduler, Policy & Approval Engine). |
+| **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`914cb52`). |
+| **5** | Automation Engine | `IN_REVIEW` | S5.1–S5.4 (Validados) | Backend `automation` + migración `0005` + RLS live, ejecutor Go `executor` con SHA-256 + `pwsh`/`sh` (`go test -race` 5/5 + `endpoint-agent.exe` 6.0 MB), UI Web Automatización, `pytest` 14/14 y Playwright E2E verificados. Pendiente aprobación explícita del usuario para cerrar como `COMPLETED`. |
 | **6** | Software y Patch Management | `PENDING` | — | WinGet + Windows Update. |
 | **7** | Gestión avanzada | `PENDING` | — | Network Monitoring (SNMP), tickets/SLA, reporting, Ansible. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |

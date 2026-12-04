@@ -220,3 +220,29 @@ export interface RemoteSessionItem {
   provider_configured: boolean;
   created_at: string;
 }
+
+export interface AutomationScriptItem {
+  id: string;
+  tenant_id: string;
+  name: string;
+  description: string;
+  shell: "pwsh" | "sh";
+  body: string;
+  sha256_hash: string;
+  risk_level: "low" | "medium" | "high" | "critical";
+  requires_approval: boolean;
+  timeout_seconds: number;
+  created_at: string;
+}
+
+export interface AutomationJobItem {
+  id: string;
+  tenant_id: string;
+  script_id: string;
+  name: string;
+  status: string;
+  requires_approval: boolean;
+  max_concurrency: number;
+  timeout_seconds: number;
+  created_at: string;
+}

@@ -39,6 +39,10 @@ celery_app.conf.update(
             "task": "rmm_core.devices.mark_stale_devices_offline",
             "schedule": 60.0,
         },
+        "promote-due-scheduled-jobs": {
+            "task": "rmm_core.automation.promote_due_scheduled_jobs",
+            "schedule": 30.0,
+        },
     },
-    imports=("rmm_core.modules.devices.tasks",),
+    imports=("rmm_core.modules.devices.tasks", "rmm_core.modules.automation.tasks"),
 )

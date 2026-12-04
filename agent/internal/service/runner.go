@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"rmm/endpoint-agent/internal/client"
+	"rmm/endpoint-agent/internal/executor"
 	"rmm/endpoint-agent/internal/identity"
 	"rmm/endpoint-agent/internal/supervisor"
 	"rmm/endpoint-agent/internal/telemetry"
@@ -50,6 +51,18 @@ func (r *Runner) SendOnce(ctx context.Context) (*client.HeartbeatResponse, error
 	}
 	if metErr := r.Client.SendMetrics(ctx, r.State, telemetry.CollectMetrics(ctx)); metErr != nil {
 		log.Printf("WARN: metrics report failed: %v", metErr)
+	}
+	// Poll & execute authorized automation jobs
+	if jobs, pollErr := r.Client.PollJobs(ctx, r.State); pollErr != nil {
+		log.Printf("WARN: job poll failed: %v", pollErr)
+	} else {
+		for _, job := range jobs {
+			log.Printf("INFO: executing authorized job run_id=%s script=%s", job.RunID, job.ScriptName)
+			res := executor.Execute(ctx, job)
+			if repErr := r.Client.ReportJobResult(ctx, r.State, job.RunID, res); repErr != nil {
+				log.Printf("WARN: failed reporting job result run_id=%s: %v", job.RunID, repErr)
+			}
+		}
 	}
 	return resp, nil
 }

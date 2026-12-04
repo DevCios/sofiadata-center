@@ -6,6 +6,13 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — Etapa 5 (Automation Engine — PowerShell 7, Policy & Approval Engine) — 2026-12-03
+- Creada migración Alembic `0005_stage5_automation_rls` con tablas `automation_scripts`, `automation_jobs` y `automation_job_runs`, FK compuesta `(device_id, tenant_id)` y políticas PostgreSQL RLS fail-closed para `rmm_app`.
+- Implementado módulo `rmm_core/modules/automation/` con permisos RBAC (`automation:read`, `automation:write`, `automation:approve`), Script Library con SHA-256, validación de parámetros por esquema, Job Dispatcher individual/masivo con `max_concurrency`, tareas programadas (`promote_due_scheduled_jobs` en Celery Beat), Policy & Approval Engine (`awaiting_approval` obligatorio para riesgo `high`/`critical` o > 5 equipos), cancelación, auditoría y protocolo Ed25519 para agentes (`/api/v1/agent/jobs/poll` y `/result`).
+- Implementado ejecutor controlado en el agente Go (`agent/internal/executor/`): verificación SHA-256 obligatoria antes de ejecutar, `pwsh`/`sh` con timeout estricto, parámetros vía variables aisladas `RMM_PARAM_*` y salida acotada.
+- Añadida pestaña **Automatización** en Consola Web (`apps/web/`) con biblioteca de scripts, despacho de tareas, aprobaciones y cancelación.
+- Verificación completa: `pytest` 14/14 (5 suites RLS live en PostgreSQL 16), `go test -race ./...` en 5 paquetes + `endpoint-agent.exe` (`6.0 MB`), `next build` y Playwright E2E regresión.
+
 ### Added — Etapa 4 (Acceso Remoto — Integración desacoplada con MeshCentral) — 2026-12-03
 - Creada migración Alembic `0004_stage4_remote_access_rls` con tablas `remote_access_policies` y `remote_sessions`, FK compuesta `(device_id, tenant_id)` y políticas PostgreSQL RLS fail-closed para `rmm_app`.
 - Implementado puerto `RemoteAccessProvider` y adaptador `MeshCentralAdapter` (`apps/api/src/rmm_core/modules/integrations/meshcentral_adapter.py`) generando URLs firmadas HMAC-SHA256 de vida corta hacia el gateway MeshCentral (ADR-0006).

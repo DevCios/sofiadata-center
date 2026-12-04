@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from rmm_core import __version__
 from rmm_core.config import get_settings
 from rmm_core.modules.audit.router import router as audit_router
+from rmm_core.modules.automation.router import router as automation_router
 from rmm_core.modules.departments.router import router as departments_router
 from rmm_core.modules.devices.router import router as devices_router
 from rmm_core.modules.identity.router import router as identity_router
@@ -113,6 +114,7 @@ def create_app() -> FastAPI:
     app.include_router(devices_router, prefix=api_prefix)
     app.include_router(monitoring_router, prefix=api_prefix)
     app.include_router(remote_access_router, prefix=api_prefix)
+    app.include_router(automation_router, prefix=api_prefix)
 
     return app
 
