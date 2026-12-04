@@ -56,4 +56,5 @@ Etapa 5 permanece `IN_REVIEW`.
 - No verificado: Playwright E2E, `go test -race`, diálogo de consentimiento en Windows real.
 - Hallazgos altos corregidos el 2026-12-04 (`pytest tests/unit` 15/15, RLS live 5/5, `ruff`, `mypy`, `bandit`).
 - Hallazgos menores corregidos el 2026-12-04: selector de empresas completo, códigos TOTP de un solo uso y heartbeat del agente independiente de los jobs (`pytest tests/unit` 15/15, `ruff`, `mypy`, `bandit`, `go vet`/`go test` + build `windows/amd64`, consola `tsc` y `next build`).
-- Pendiente: `npm run lint` de la consola falla porque no existe `eslint.config.js` (ESLint 9); no se probó el agente en Windows con un job largo real.
+- `npm run lint` de la consola restaurado con `eslint.config.mjs` (ESLint 9, configuración plana de Next.js): 0 errores, 0 avisos.
+- Pendiente: no se probó el agente en Windows con un job largo real.

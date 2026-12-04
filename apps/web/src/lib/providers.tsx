@@ -1,6 +1,6 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useMemo, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api-client";
 import type { AuthUser, BrandingConfig } from "@/lib/types";
@@ -67,19 +67,19 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       });
   }, []);
 
-  const setSession = (token: string, authUser: AuthUser) => {
+  const setSession = useCallback((token: string, authUser: AuthUser) => {
     setAccessToken(token);
     setUser(authUser);
     const firstTenant = authUser.memberships.find((m) => m.tenant_id !== null)?.tenant_id ?? null;
     setActiveTenantId(firstTenant);
-  };
+  }, []);
 
-  const clearSession = () => {
+  const clearSession = useCallback(() => {
     setAccessToken(null);
     setUser(null);
     setActiveTenantId(null);
     queryClient.clear();
-  };
+  }, [queryClient]);
 
   const value = useMemo<AppContextValue>(() => {
     const activeMembership =
@@ -97,7 +97,7 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
       clearSession,
       hasPermission: (perm: string) => Boolean(activeMembership?.permissions.includes(perm)),
     };
-  }, [branding, accessToken, user, activeTenantId]);
+  }, [branding, accessToken, user, activeTenantId, setSession, clearSession]);
 
   return (
     <QueryClientProvider client={queryClient}>

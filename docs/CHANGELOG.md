@@ -6,6 +6,9 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Fixed — 2026-12-04
+- Consola: añadido `eslint.config.mjs` (ESLint 9) para que `npm run lint` funcione; corregidos los dos avisos que mostraba (`providers.tsx`, `postcss.config.mjs`).
+
 ### Security — 2026-12-04 (hallazgos menores)
 - Selector de empresas de la consola: carga todas las páginas (`apiRequestAll`), no solo las primeras 25.
 - Códigos TOTP de un solo uso: el paso de tiempo aceptado se marca en Redis y no puede reutilizarse ni en el inicio de sesión ni en el enrolamiento.
