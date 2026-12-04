@@ -48,3 +48,11 @@ Conforme a la regla de honestidad operativa de `sofia-data-engineering`, las sig
 | `S5-002` | **Media** | Diálogo de consentimiento (`WTSSendMessageW`) y heartbeat durante jobs largos sin probar en Windows real. | Prueba manual en un equipo Windows enrolado. |
 | `S5-003` | **Baja** | Playwright E2E y `go test -race` no re-ejecutados tras las correcciones del 2026-12-04. | Ejecutar antes del piloto. |
 | `S5-004` | **Baja** | El agente recibe una ejecución por ciclo de sondeo (≈ 30 s). | Evaluar sondeo inmediato tras completar un job si hay colas largas. |
+
+## 5. Etapa 6 — Sprint S6.1 (2026-12-04)
+
+| ID | Severidad | Pendiente | Acción |
+| :--- | :---: | :--- | :--- |
+| `S6-001` | **Media** | Colector de software y escaneo de Windows Update sin probar en un Windows real. | Instalar el agente 0.4.0 en un equipo de pruebas. |
+| `S6-002` | **Baja** | No se recogen aplicaciones instaladas por usuario (HKU) ni apps de Microsoft Store. | Evaluar en S6.2 junto con `winget list`. |
+| `S6-003` | **Baja** | El inventario de software se guarda como JSONB; no hay consultas por aplicación en toda la flota. | Normalizar si S6.2/S6.4 lo necesitan. |

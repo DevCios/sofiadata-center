@@ -6,6 +6,13 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — 2026-12-04 (Etapa 6, Sprint S6.1)
+- Agente 0.4.0: inventario de software instalado (registro de Windows) y escaneo de Windows Update en segundo plano cada 6 h; el inventario se envía solo cuando cambia.
+- API: validación estricta del software reportado; módulo `software` con `POST /agent/patches` y `GET /devices/{id}/patches`; migración `0006_stage6_patch_state_rls` con RLS.
+- Consola: sección **Software y Parches** por equipo.
+- **Cambio de contrato:** `/agent/inventory` rechaza elementos de software con campos desconocidos.
+- Etapa 6 iniciada: [plan de etapa](./development/stage-6-plan.md) y [ADR-0008](./adr/ADR-0008-software-and-patch-actions.md) (Propuesto) para acciones tipadas de software y parches.
+
 ### Changed — 2026-12-04
 - Etapa 5 (Automation Engine) cerrada como `COMPLETED` con aprobación del usuario; [informe de cierre](./development/stage-5-closure-report.md). ROADMAP y KNOWN_ISSUES actualizados.
 

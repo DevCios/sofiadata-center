@@ -6,10 +6,24 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+MAX_SOFTWARE_ITEMS = 5000
+
+
+class SoftwareItem(BaseModel):
+    """One installed application reported by the agent (Etapa 6, S6.1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=256)
+    version: str = Field(default="", max_length=128)
+    publisher: str = Field(default="", max_length=256)
+    install_date: str = Field(default="", pattern=r"^(\d{4}-\d{2}-\d{2})?$")
+    architecture: str = Field(default="", pattern=r"^(x64|x86|arm64)?$")
+
 
 class AgentInventoryRequest(BaseModel):
     hardware: dict[str, Any] = Field(default_factory=dict)
-    software: list[dict[str, Any]] = Field(default_factory=list)
+    software: list[SoftwareItem] = Field(default_factory=list, max_length=MAX_SOFTWARE_ITEMS)
     services: list[dict[str, Any]] = Field(default_factory=list)
     processes: list[dict[str, Any]] = Field(default_factory=list)
     windows_events: list[dict[str, Any]] = Field(default_factory=list)

@@ -78,7 +78,7 @@ def test_inventory_zabbix_metrics_alerts_and_tenant_isolation(
     inv_body = json.dumps(
         {
             "hardware": {"cpu_cores": 8, "ram_total_mb": 32768, "disk_total_gb": 512},
-            "software": [{"name": "PowerShell 7", "version": "7.4.6", "vendor": "Microsoft"}],
+            "software": [{"name": "PowerShell 7", "version": "7.4.6", "publisher": "Microsoft"}],
             "services": [{"name": "Zabbix Agent 2", "status": "running"}],
             "processes": [{"pid": 1234, "name": "endpoint-agent.exe", "cpu": 0.4}],
             "windows_events": [{"id": 1001, "level": "Warning", "source": "System"}],

@@ -131,12 +131,13 @@ async def ingest_agent_inventory(
     ).scalar_one_or_none()
 
     collected_at = payload.collected_at or now
+    software = [item.model_dump() for item in payload.software]
     if inv is None:
         inv = DeviceInventory(
             tenant_id=device.tenant_id,
             device_id=device.id,
             hardware=payload.hardware,
-            software=payload.software,
+            software=software,
             services=payload.services,
             processes=payload.processes,
             windows_events=payload.windows_events,
@@ -145,7 +146,7 @@ async def ingest_agent_inventory(
         db.add(inv)
     else:
         inv.hardware = payload.hardware
-        inv.software = payload.software
+        inv.software = software
         inv.services = payload.services
         inv.processes = payload.processes
         inv.windows_events = payload.windows_events

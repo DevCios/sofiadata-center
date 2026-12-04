@@ -40,9 +40,10 @@ Cada etapa se desarrolla en sprints incrementales y concluye con pruebas verific
 - **Alcance:** Script Library, Task Manager, Job Dispatcher, Scheduler (Celery Beat), Policy Engine, Approval Engine, Execution History, **PowerShell 7** controlado, ejecución individual/masiva, idempotencia, timeouts, cancelación y auditoría.
 - **Cierre:** aprobado el 2026-12-04 — [informe de cierre](./development/stage-5-closure-report.md).
 
-### Etapa 6 — Software y Patch Management (`PENDING`)
+### Etapa 6 — Software y Patch Management (`IN_PROGRESS`)
 - **Objetivo:** Gestión centralizada de aplicaciones y actualizaciones.
 - **Alcance:** Catálogo de aplicaciones, **WinGet** (instalar/actualizar/desinstalar), Windows Update, aprobación de parches, despliegue por grupos/sitios, reinicios programados y verificación posterior.
+- **Plan:** [stage-6-plan.md](./development/stage-6-plan.md) · [ADR-0008](./adr/ADR-0008-software-and-patch-actions.md).
 
 ### Etapa 7 — Gestión Avanzada (`PENDING`)
 - **Objetivo:** Evolución hacia RMM avanzado e infraestructura heterogénea.

@@ -11,6 +11,7 @@ import {
   LogOut,
   MapPin,
   Monitor,
+  Package,
   Shield,
   Terminal,
   Users,
@@ -34,6 +35,7 @@ import type {
   UserItem,
 } from "@/lib/types";
 import { AsyncState, Button, Card, Input, StatusBadge } from "@/components/ui/primitives";
+import { DeviceSoftwarePanel } from "@/components/software/device-software-panel";
 
 type NavSection =
   | "dashboard"
@@ -41,6 +43,7 @@ type NavSection =
   | "sites"
   | "devices"
   | "monitoring"
+  | "software"
   | "remote"
   | "automation"
   | "users"
@@ -402,6 +405,7 @@ export default function ConsoleHomePage() {
     { id: "sites", label: "Sucursales", icon: <MapPin className="h-4 w-4" /> },
     { id: "devices", label: "Dispositivos", icon: <Monitor className="h-4 w-4" /> },
     { id: "monitoring", label: "Monitoreo y Alertas", icon: <Activity className="h-4 w-4" /> },
+    { id: "software", label: "Software y Parches", icon: <Package className="h-4 w-4" /> },
     { id: "remote", label: "Acceso Remoto", icon: <Terminal className="h-4 w-4" /> },
     { id: "automation", label: "Automatización", icon: <Zap className="h-4 w-4" /> },
     { id: "users", label: "Usuarios y RBAC", icon: <Users className="h-4 w-4" /> },
@@ -884,6 +888,25 @@ export default function ConsoleHomePage() {
               </Card>
             </div>
           )}
+
+          {section === "software" &&
+            (!activeTenantId ? (
+              <Card title="Software y Parches">
+                <p className="text-sm text-slate-600">
+                  Selecciona una empresa activa en la barra superior para consultar software y parches.
+                </p>
+              </Card>
+            ) : !hasPermission("monitoring:read") ? (
+              <Card title="Software y Parches">
+                <p className="text-sm text-slate-600">No tienes permiso para consultar el inventario.</p>
+              </Card>
+            ) : (
+              <DeviceSoftwarePanel
+                key={activeTenantId}
+                accessToken={accessToken}
+                tenantId={activeTenantId}
+              />
+            ))}
 
           {section === "remote" && (
             <div className="space-y-6">

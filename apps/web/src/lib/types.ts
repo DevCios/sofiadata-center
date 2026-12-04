@@ -247,3 +247,50 @@ export interface AutomationJobItem {
   timeout_seconds: number;
   created_at: string;
 }
+
+// Etapa 6 / S6.1 — software inventory and Windows Update state
+export interface SoftwareItem {
+  name: string;
+  version: string;
+  publisher: string;
+  install_date: string;
+  architecture: string;
+}
+
+export interface DeviceInventoryItem {
+  id: string;
+  device_id: string;
+  hardware: Record<string, unknown>;
+  software: SoftwareItem[];
+  collected_at: string;
+  updated_at: string;
+}
+
+export interface PendingPatchItem {
+  kb: string | null;
+  title: string;
+  classification: string | null;
+  severity: string | null;
+  update_id: string | null;
+  size_bytes: number;
+  is_downloaded: boolean;
+  reboot_required: boolean;
+}
+
+export interface InstalledPatchItem {
+  kb: string;
+  description: string | null;
+  installed_on: string | null;
+}
+
+export interface DevicePatchStateItem {
+  device_id: string;
+  pending: PendingPatchItem[];
+  installed: InstalledPatchItem[];
+  pending_count: number;
+  reboot_required: boolean;
+  scanned_at: string | null;
+  last_error: string | null;
+  last_error_at: string | null;
+  updated_at: string;
+}

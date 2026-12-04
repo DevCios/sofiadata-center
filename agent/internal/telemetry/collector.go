@@ -13,7 +13,7 @@ import (
 // InventorySnapshot holds endpoint hardware/software/services snapshot data.
 type InventorySnapshot struct {
 	Hardware      map[string]any   `json:"hardware"`
-	Software      []map[string]any `json:"software"`
+	Software      []SoftwareItem   `json:"software"`
 	Services      []map[string]any `json:"services"`
 	Processes     []map[string]any `json:"processes"`
 	WindowsEvents []map[string]any `json:"windows_events"`
@@ -49,7 +49,7 @@ func CollectInventory(hostname string) InventorySnapshot {
 			"cpu_cores":      runtime.NumCPU(),
 			"agent_alloc_kb": memStats.Alloc / 1024,
 		},
-		Software:      []map[string]any{},
+		Software:      CollectSoftware(),
 		Services:      []map[string]any{},
 		Processes:     []map[string]any{},
 		WindowsEvents: []map[string]any{},

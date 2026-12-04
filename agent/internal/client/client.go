@@ -239,6 +239,11 @@ func (c *Client) SendInventory(ctx context.Context, st *identity.State, snap tel
 	return c.postSignedJSON(ctx, st, "/api/v1/agent/inventory", snap)
 }
 
+// SendPatches posts the Windows Update scan result signed with Ed25519.
+func (c *Client) SendPatches(ctx context.Context, st *identity.State, report telemetry.PatchReport) error {
+	return c.postSignedJSON(ctx, st, "/api/v1/agent/patches", report)
+}
+
 // SendMetrics posts system resource metrics (native or Zabbix Agent 2) signed with Ed25519.
 func (c *Client) SendMetrics(ctx context.Context, st *identity.State, snap telemetry.MetricsSnapshot) error {
 	return c.postSignedJSON(ctx, st, "/api/v1/agent/metrics", snap)

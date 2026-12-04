@@ -1,7 +1,9 @@
 # Estado del Proyecto — SOFIA DATA
 
 - **Última actualización:** 2026-12-04
-- **Etapa activa:** ninguna — Etapa 5 cerrada; Etapa 6 pendiente de autorización explícita
+- **Etapa activa:** Etapa 6 — Software y Patch Management (`IN_PROGRESS`; iniciada por el usuario el 2026-12-04)
+- **Plan de etapa:** [stage-6-plan.md](./development/stage-6-plan.md) · ADR-0008 Aceptado
+- **Sprint actual:** S6.1 implementado; pendiente prueba en Windows real
 - **Estado de Etapa 5:** `COMPLETED` *(cierre aprobado por el usuario el 2026-12-04; ver [informe de cierre](./development/stage-5-closure-report.md))*
 - **Skill maestro activo:** `sofia-data-engineering`
 
@@ -17,7 +19,7 @@
 | **3** | Inventario y Monitoreo | `COMPLETED` | S3.1–S3.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`e2c3d6b`). |
 | **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`914cb52`). |
 | **5** | Automation Engine | `COMPLETED` | S5.1–S5.4 (Cerrados) | Aprobada por el usuario el 2026-12-04 (`c5b4d3f`). ADR-0007 sigue Propuesto. [Informe de cierre](./development/stage-5-closure-report.md). |
-| **6** | Software y Patch Management | `PENDING` | — | WinGet + Windows Update. |
+| **6** | Software y Patch Management | `IN_PROGRESS` | S6.1 (Implementado) | Inventario de software (registro) y estado de Windows Update: agente 0.4.0, migración `0006`, RLS live 6/6, `pytest` 18/18, consola. Falta probar en Windows real. |
 | **7** | Gestión avanzada | `PENDING` | — | Network Monitoring (SNMP), tickets/SLA, reporting, Ansible. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |
 
@@ -59,4 +61,12 @@ Etapa 5 cerrada como `COMPLETED` el 2026-12-04 tras estas correcciones.
 - `npm run lint` de la consola restaurado con `eslint.config.mjs` (ESLint 9, configuración plana de Next.js): 0 errores, 0 avisos.
 - Pendiente: no se probó el agente en Windows con un job largo real.
 
-> **Próximo paso:** esperar autorización explícita del usuario para iniciar **Etapa 6 (Software y Patch Management)**.
+## Etapa 6 — Sprint S6.1 (2026-12-04)
+
+- Agente 0.4.0: software instalado desde el registro (`Uninstall` 64 y 32 bits), escaneo de Windows Update cada 6 h en segundo plano (script embebido, solo lectura) e inventario enviado solo si cambia (o cada 6 h).
+- Backend: `SoftwareItem` validado en `/agent/inventory`; módulo `software` con `/agent/patches` y `GET /devices/{id}/patches`; migración `0006_stage6_patch_state_rls`.
+- Consola: sección **Software y Parches** por equipo.
+- Verificado: `go vet` (Linux y Windows), `go test ./...`, build `windows/amd64`; `pytest tests/unit` 18/18; RLS live 6/6 y migración `0006` arriba/abajo/arriba en PostgreSQL 16; `ruff`, `mypy`, `bandit`; consola `lint`, `tsc`, `next build`; migración aplicada en el stack local.
+- No verificado: colector de registro y escaneo de Windows Update en un Windows real; flujo completo en navegador; Playwright E2E.
+
+> **Próximo paso:** probar el agente 0.4.0 en un equipo Windows y, con aprobación, comenzar el Sprint S6.2 (catálogo y despliegues WinGet).

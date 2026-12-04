@@ -22,6 +22,7 @@ from rmm_core.modules.remote_access.router import agent_router as remote_agent_r
 from rmm_core.modules.remote_access.router import router as remote_access_router
 from rmm_core.modules.roles.router import router as roles_router
 from rmm_core.modules.sites.router import router as sites_router
+from rmm_core.modules.software.router import router as software_router
 from rmm_core.modules.tenants.router import router as tenants_router
 from rmm_core.modules.users.router import router as users_router
 from rmm_core.shared.db import check_database_ready, get_db
@@ -117,6 +118,7 @@ def create_app() -> FastAPI:
     app.include_router(remote_access_router, prefix=api_prefix)
     app.include_router(remote_agent_router, prefix=api_prefix)
     app.include_router(automation_router, prefix=api_prefix)
+    app.include_router(software_router, prefix=api_prefix)
 
     return app
 

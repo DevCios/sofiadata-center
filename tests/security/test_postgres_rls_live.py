@@ -264,3 +264,76 @@ def test_rls_automation_scripts_and_jobs_isolation() -> None:
         rows = [str(r[0]) for r in conn.execute(text("SELECT id FROM automation_scripts")).all()]
         assert scr_a in rows
         assert scr_b not in rows
+
+
+def test_rls_device_patch_states_isolation() -> None:
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    tenant_a = str(uuid.uuid4())
+    tenant_b = str(uuid.uuid4())
+    dev_a = str(uuid.uuid4())
+    dev_b = str(uuid.uuid4())
+    state_a = str(uuid.uuid4())
+    state_b = str(uuid.uuid4())
+
+    with migrator.begin() as conn:
+        conn.execute(
+            text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
+            [
+                {"id": tenant_a, "slug": f"patch-rls-a-{tenant_a[:8]}", "name": "Patch RLS A"},
+                {"id": tenant_b, "slug": f"patch-rls-b-{tenant_b[:8]}", "name": "Patch RLS B"},
+            ],
+        )
+        conn.execute(
+            text(
+                "INSERT INTO devices (id, tenant_id, hostname, os_family, public_key_ed25519, key_fingerprint) "
+                "VALUES (:id, :tid, :host, 'windows', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', :fp)"
+            ),
+            [
+                {"id": dev_a, "tid": tenant_a, "host": "PATCH-A", "fp": uuid.uuid4().hex + uuid.uuid4().hex},
+                {"id": dev_b, "tid": tenant_b, "host": "PATCH-B", "fp": uuid.uuid4().hex + uuid.uuid4().hex},
+            ],
+        )
+        conn.execute(
+            text(
+                "INSERT INTO device_patch_states (id, tenant_id, device_id, pending_count) "
+                "VALUES (:id, :tid, :did, 3)"
+            ),
+            [
+                {"id": state_a, "tid": tenant_a, "did": dev_a},
+                {"id": state_b, "tid": tenant_b, "did": dev_b},
+            ],
+        )
+
+    # Fail-closed without tenant context
+    with app_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM device_patch_states")).scalar_one() == 0
+
+    # Tenant A sees only its own patch state
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": tenant_a})
+        rows = [str(r[0]) for r in conn.execute(text("SELECT id FROM device_patch_states")).all()]
+        assert rows == [state_a]
+
+    # Tenant A cannot write a row for tenant B (WITH CHECK)
+    with pytest.raises(ProgrammingError), app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": tenant_a})
+        conn.execute(
+            text("UPDATE device_patch_states SET tenant_id = :other WHERE id = :id"),
+            {"other": tenant_b, "id": state_a},
+        )
+
+    # A patch state cannot point at another tenant's device (composite FK)
+    with pytest.raises(IntegrityError), migrator.begin() as conn:
+        conn.execute(
+            text("INSERT INTO device_patch_states (id, tenant_id, device_id) VALUES (:id, :tid, :did)"),
+            {"id": str(uuid.uuid4()), "tid": tenant_a, "did": dev_b},
+        )
+
+    with migrator.begin() as conn:
+        conn.execute(text("DELETE FROM devices WHERE id IN (:a, :b)"), {"a": dev_a, "b": dev_b})
+        conn.execute(text("DELETE FROM tenants WHERE id IN (:a, :b)"), {"a": tenant_a, "b": tenant_b})
