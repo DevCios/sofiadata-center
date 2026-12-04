@@ -6,6 +6,13 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — Etapa 2 (Endpoint Agent — Go + Windows) — 2026-12-03
+- Creada migración Alembic `0002_stage2_devices_rls` con tablas `enrollment_tokens` y `devices`, FKs compuestas `(site_id, tenant_id)` / `(department_id, tenant_id)` y políticas PostgreSQL RLS fail-closed para `rmm_app`.
+- Implementado módulo `rmm_core/modules/devices/` con permisos RBAC (`devices:read`, `devices:enroll`, `devices:update`, `devices:revoke`), emisión/revocación de tokens de enrolamiento, protocolo criptográfico Ed25519 (`/api/v1/agent/enroll`, `/api/v1/agent/heartbeat`), protección anti-replay atómica en Redis (`nonce` + ventana ±60s), revocación inmediata (`401 DEVICE_REVOKED`) y tarea periódica Celery Beat `mark_stale_devices_offline`.
+- Desarrollado agente supervisor brand-agnostic en Go (`agent/`): identidad criptográfica Ed25519 persistida (`0600`), cliente TLS saliente, supervisor de servicios externos independientes (`MeshAgent`, `Zabbix Agent 2`, sin fusión de código según ADR-0005), CLI/loop con backoff exponencial y definición instalador Windows WiX v5 MSI (`agent/installers/windows-msi/Product.wxs`) con desinstalación legítima.
+- Añadida pestaña **Dispositivos** en Consola Web (`apps/web/`) para generar tokens de enrolamiento, consultar estado `online`/`offline`/`revoked` y revocar dispositivos.
+- Verificación completa: `pytest` 8/8 (incluyendo RLS live de `devices` en PostgreSQL 16), `go test -race ./...` PASS, compilación cruzada `windows/amd64` (`endpoint-agent.exe` 5.9 MB) y prueba E2E en vivo del binario Go contra NGINX + API + PostgreSQL 16.
+
 ### Fixed — Validación en vivo Docker Compose (Etapa 1) — 2026-12-03
 - Añadido `.gitattributes` y convertidos saltos de línea de `infrastructure/postgres/01-init-roles.sh` a `LF` para compatibilidad con hosts Windows/Docker.
 - Actualizadas dependencias Celery/Redis en `apps/api/pyproject.toml` (`celery[redis]`, `redis>=6.1.0,<8.0.0`, `packaging>=24.0,<26.0`) resolviendo arranque de `automation-worker` y `scheduler`.

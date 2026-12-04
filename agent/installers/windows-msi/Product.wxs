@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  WiX Toolset v5 MSI Definition — Brand-Agnostic Endpoint Agent (Windows Service)
+  Commercial display name is injected at build time via -d BrandProductName="SOFIA DATA AGENT".
+  Technical service identifier remains brand-neutral: RmmEndpointAgent.
+  Uninstall respects legitimate local administrator control (zero hidden persistence).
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="$(var.BrandProductName)"
+    Manufacturer="$(var.BrandManufacturer)"
+    Version="$(var.AgentVersion)"
+    UpgradeCode="8A7F4B2C-9E3D-4D81-B1C0-5E6F2D9A1001"
+    Scope="perMachine">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Property Id="API_URL" Secure="yes" />
+    <Property Id="ENROLL_TOKEN" Secure="yes" />
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="RmmEndpointAgent">
+        <Component Id="AgentBinaryComponent" Guid="7C2B1A4E-3F88-4C9A-A521-9D31F2C40001">
+          <File
+            Id="EndpointAgentExe"
+            Source="$(var.BinaryPath)"
+            KeyPath="yes" />
+
+          <ServiceInstall
+            Id="RmmEndpointAgentService"
+            Name="RmmEndpointAgent"
+            DisplayName="$(var.BrandProductName)"
+            Description="Outbound-only RMM Endpoint Supervisor Agent (TLS + Ed25519)"
+            Type="ownProcess"
+            Start="auto"
+            Account="LocalSystem"
+            ErrorControl="normal"
+            Arguments="--api-url &quot;[API_URL]&quot;" />
+
+          <ServiceControl
+            Id="ControlRmmEndpointAgent"
+            Name="RmmEndpointAgent"
+            Start="install"
+            Stop="both"
+            Remove="uninstall"
+            Wait="yes" />
+        </Component>
+      </Directory>
+    </StandardDirectory>
+
+    <Feature Id="MainFeature" Title="Endpoint Agent" Level="1">
+      <ComponentRef Id="AgentBinaryComponent" />
+    </Feature>
+  </Package>
+</Wix>

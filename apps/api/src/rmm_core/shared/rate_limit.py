@@ -29,6 +29,7 @@ class RuntimeStateStore:
             )
         self._mem_counters: dict[str, tuple[int, float]] = {}
         self._mem_revoked: dict[str, float] = {}
+        self._mem_nonces: dict[str, float] = {}
 
     def ping(self) -> bool:
         if self._use_memory:
@@ -92,6 +93,28 @@ class RuntimeStateStore:
         try:
             return bool(self._client.exists(key))
         except Exception:
+            return False
+
+    def register_nonce(self, scope: str, nonce: str, *, ttl_seconds: int = 120) -> bool:
+        """Atomically register a request nonce for anti-replay protection.
+
+        Returns True if the nonce is fresh and newly registered, False if it was already seen.
+        """
+        key = f"nonce:{scope}:{nonce}"
+        if self._use_memory:
+            now = time.time()
+            expires = self._mem_nonces.get(key)
+            if expires is not None and now <= expires:
+                return False
+            self._mem_nonces[key] = now + ttl_seconds
+            return True
+        if self._client is None:
+            return True
+        try:
+            created = self._client.set(key, "1", nx=True, ex=ttl_seconds)
+            return bool(created)
+        except Exception:
+            # Fail-closed on replay store outage in production to protect agent endpoint
             return False
 
 

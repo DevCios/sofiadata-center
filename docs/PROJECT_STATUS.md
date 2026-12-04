@@ -1,8 +1,8 @@
 # Estado del Proyecto — SOFIA DATA
 
 - **Última actualización:** 2026-12-03
-- **Etapa activa:** Etapa 1 — Core y Multi-Tenancy *(cerrada)* → Lista para Etapa 2
-- **Estado de Etapa 1:** `COMPLETED` *(aprobada explícitamente por el usuario el 2026-12-03 tras validación en vivo con Docker Compose + PostgreSQL 16 RLS + Redis 7.4 + Playwright E2E)*
+- **Etapa activa:** Etapa 2 — Endpoint Agent *(cerrada)* → Lista para Etapa 3
+- **Estado de Etapa 2:** `COMPLETED` *(aprobada explícitamente por el usuario el 2026-12-03 tras verificación en vivo: migración `0002_stage2_devices_rls`, API Ed25519 + anti-replay + RLS, agente Go + build `windows/amd64` + WiX v5 MSI, consola Web Dispositivos y E2E en vivo Go→NGINX→API→PG16)*
 - **Skill maestro activo:** `sofia-data-engineering`
 
 ---
@@ -12,9 +12,9 @@
 | Etapa | Nombre | Estado | Sprint Actual | Observaciones |
 | :---: | :--- | :---: | :---: | :--- |
 | **0** | Arquitectura y preparación | `COMPLETED` | S0.1 (Cerrado) | Aprobada explícitamente por el usuario el 2026-12-03. ADRs `0001`–`0006` aceptados. |
-| **1** | Core y Multi-Tenancy | `COMPLETED` | S1.1–S1.4 (Cerrados) | Aprobada por el usuario el 2026-12-03. Stack Docker Compose (7/7 contenedores activos), migración Alembic + RLS, seed, `pytest` (6/6 incluyendo PostgreSQL 16 RLS live) y Playwright E2E (1/1) verificados con éxito. |
-| **2** | Endpoint Agent | `PENDING` | — | Lista para iniciar previa autorización explícita del usuario. Requiere Go `1.24+`. |
-| **3** | Inventario y Monitoreo | `PENDING` | — | Integración Zabbix Agent 2 (pendiente). |
+| **1** | Core y Multi-Tenancy | `COMPLETED` | S1.1–S1.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`0a3a333`). |
+| **2** | Endpoint Agent | `COMPLETED` | S2.1–S2.4 (Cerrados) | Aprobada por el usuario el 2026-12-03. Backend `devices` + migración `0002` + RLS en vivo, agente Go (`go test -race` + build `endpoint-agent.exe` 5.9 MB), WiX v5 MSI (`Product.wxs`), UI Web Dispositivos y prueba live E2E Go→NGINX→API→PG16 verificados. |
+| **3** | Inventario y Monitoreo | `PENDING` | — | Lista para iniciar previa autorización explícita del usuario (integración Zabbix Agent 2 + inventario HW/SW + métricas + alertas). |
 | **4** | Remote Access | `PENDING` | — | Integración MeshCentral (pendiente). |
 | **5** | Automation Engine | `PENDING` | — | PowerShell 7 controlado, Policy & Approval Engine. |
 | **6** | Software y Patch Management | `PENDING` | — | WinGet + Windows Update. |

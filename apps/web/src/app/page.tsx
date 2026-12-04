@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   LogOut,
   MapPin,
+  Monitor,
   Shield,
   Users,
 } from "lucide-react";
@@ -16,6 +17,8 @@ import { apiRequest } from "@/lib/api-client";
 import { useAppContext } from "@/lib/providers";
 import type {
   AuditLogItem,
+  DeviceItem,
+  EnrollmentTokenCreatedItem,
   PaginatedResponse,
   Site,
   Tenant,
@@ -23,7 +26,7 @@ import type {
 } from "@/lib/types";
 import { AsyncState, Button, Card, Input, StatusBadge } from "@/components/ui/primitives";
 
-type NavSection = "dashboard" | "tenants" | "sites" | "users" | "audit";
+type NavSection = "dashboard" | "tenants" | "sites" | "devices" | "users" | "audit";
 
 export default function ConsoleHomePage() {
   const queryClient = useQueryClient();
@@ -41,6 +44,8 @@ export default function ConsoleHomePage() {
   const [newTenantSlug, setNewTenantSlug] = useState("");
   const [newSiteCode, setNewSiteCode] = useState("");
   const [newSiteName, setNewSiteName] = useState("");
+  const [newTokenName, setNewTokenName] = useState("");
+  const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
   const tenantsQuery = useQuery({
@@ -78,6 +83,48 @@ export default function ConsoleHomePage() {
         tenantId: activeTenantId,
       }),
     enabled: Boolean(accessToken) && hasPermission("audit:read"),
+  });
+
+  const devicesQuery = useQuery({
+    queryKey: ["devices", accessToken, activeTenantId],
+    queryFn: () =>
+      apiRequest<PaginatedResponse<DeviceItem>>("/devices", {
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    enabled: Boolean(accessToken) && Boolean(activeTenantId) && hasPermission("devices:read"),
+  });
+
+  const createEnrollmentTokenMutation = useMutation({
+    mutationFn: () =>
+      apiRequest<EnrollmentTokenCreatedItem>("/enrollment-tokens", {
+        method: "POST",
+        token: accessToken,
+        tenantId: activeTenantId,
+        body: { name: newTokenName || "Windows Endpoint Token", max_uses: 10, expires_in_hours: 24 },
+      }),
+    onSuccess: (data) => {
+      setNewTokenName("");
+      setCreatedToken(data.raw_token);
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
+  const revokeDeviceMutation = useMutation({
+    mutationFn: (deviceId: string) =>
+      apiRequest<DeviceItem>(`/devices/${deviceId}/revoke`, {
+        method: "POST",
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    onSuccess: () => {
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["devices"] });
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
   });
 
   const createTenantMutation = useMutation({
@@ -146,6 +193,7 @@ export default function ConsoleHomePage() {
     { id: "dashboard", label: "Dashboard", icon: <LayoutDashboard className="h-4 w-4" /> },
     { id: "tenants", label: "Empresas", icon: <Building2 className="h-4 w-4" /> },
     { id: "sites", label: "Sucursales", icon: <MapPin className="h-4 w-4" /> },
+    { id: "devices", label: "Dispositivos", icon: <Monitor className="h-4 w-4" /> },
     { id: "users", label: "Usuarios y RBAC", icon: <Users className="h-4 w-4" /> },
     { id: "audit", label: "Auditoría", icon: <ClipboardList className="h-4 w-4" /> },
   ];
@@ -408,6 +456,104 @@ export default function ConsoleHomePage() {
                   </tbody>
                 </table>
               </AsyncState>
+            </Card>
+          )}
+
+          {section === "devices" && (
+            <Card
+              title="Dispositivos (Endpoint Agent)"
+              description="Enrolamiento criptográfico Ed25519, estado online/offline y revocación"
+            >
+              {!activeTenantId ? (
+                <p className="text-sm text-slate-600">
+                  Selecciona una empresa activa en la barra superior para administrar dispositivos y tokens de enrolamiento.
+                </p>
+              ) : (
+                <div className="space-y-4">
+                  {hasPermission("devices:enroll") && (
+                    <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
+                      <p className="text-xs font-semibold uppercase text-slate-500">
+                        Generar token de enrolamiento (24h, hasta 10 equipos)
+                      </p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <Input
+                          placeholder="Etiqueta (ej. Oficina Central Windows)"
+                          value={newTokenName}
+                          onChange={(e) => setNewTokenName(e.target.value)}
+                          className="max-w-xs"
+                        />
+                        <Button
+                          onClick={() => createEnrollmentTokenMutation.mutate()}
+                          disabled={createEnrollmentTokenMutation.isPending}
+                        >
+                          Generar token
+                        </Button>
+                      </div>
+                      {createdToken && (
+                        <div className="mt-3 rounded border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                          <p className="font-semibold">Token generado (se muestra una sola vez):</p>
+                          <p className="mt-1 break-all font-mono">{createdToken}</p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <AsyncState
+                    loading={devicesQuery.isLoading}
+                    error={devicesQuery.error}
+                    empty={(devicesQuery.data?.items.length ?? 0) === 0}
+                  >
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-sm">
+                        <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                          <tr>
+                            <th className="py-2">Hostname</th>
+                            <th className="py-2">SO / Agente</th>
+                            <th className="py-2">Estado</th>
+                            <th className="py-2">Último Heartbeat</th>
+                            <th className="py-2">Acciones</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {(devicesQuery.data?.items ?? []).map((d) => (
+                            <tr key={d.id}>
+                              <td className="py-2.5 font-medium">{d.hostname}</td>
+                              <td className="py-2.5 text-xs text-slate-600">
+                                {d.os_family} ({d.arch}) · v{d.agent_version}
+                              </td>
+                              <td className="py-2.5">
+                                <StatusBadge
+                                  status={
+                                    d.status === "online"
+                                      ? "active"
+                                      : d.status === "revoked"
+                                        ? "denied"
+                                        : "pending"
+                                  }
+                                />
+                              </td>
+                              <td className="py-2.5 font-mono text-xs text-slate-600">
+                                {d.last_seen_at ?? "—"}
+                              </td>
+                              <td className="py-2.5">
+                                {hasPermission("devices:revoke") && d.status !== "revoked" && (
+                                  <Button
+                                    variant="secondary"
+                                    onClick={() => revokeDeviceMutation.mutate(d.id)}
+                                    disabled={revokeDeviceMutation.isPending}
+                                  >
+                                    Revocar
+                                  </Button>
+                                )}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </AsyncState>
+                </div>
+              )}
             </Card>
           )}
 

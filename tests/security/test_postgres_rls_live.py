@@ -82,3 +82,47 @@ def test_rls_fail_closed_cross_tenant_and_immutable_audit() -> None:
     with pytest.raises(ProgrammingError), app_engine.begin() as conn:
         conn.execute(text("SELECT set_config('app.is_platform_scope', 'true', true)"))
         conn.execute(text("DELETE FROM audit_logs WHERE id = :id"), {"id": audit_id})
+
+
+def test_rls_devices_and_enrollment_tokens_isolation() -> None:
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    tenant_a = str(uuid.uuid4())
+    tenant_b = str(uuid.uuid4())
+    dev_a = str(uuid.uuid4())
+    dev_b = str(uuid.uuid4())
+    fp_a = uuid.uuid4().hex + uuid.uuid4().hex
+    fp_b = uuid.uuid4().hex + uuid.uuid4().hex
+
+    with migrator.begin() as conn:
+        conn.execute(
+            text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
+            [
+                {"id": tenant_a, "slug": f"dev-rls-a-{tenant_a[:8]}", "name": "Dev RLS A"},
+                {"id": tenant_b, "slug": f"dev-rls-b-{tenant_b[:8]}", "name": "Dev RLS B"},
+            ],
+        )
+        conn.execute(
+            text(
+                "INSERT INTO devices (id, tenant_id, hostname, os_family, public_key_ed25519, key_fingerprint) "
+                "VALUES (:id, :tid, :host, 'windows', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', :fp)"
+            ),
+            [
+                {"id": dev_a, "tid": tenant_a, "host": "WIN-RLS-A", "fp": fp_a},
+                {"id": dev_b, "tid": tenant_b, "host": "WIN-RLS-B", "fp": fp_b},
+            ],
+        )
+
+    # Fail-closed without tenant context
+    with app_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM devices")).scalar_one() == 0
+
+    # Tenant A sees ONLY dev_a
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": tenant_a})
+        rows = [str(r[0]) for r in conn.execute(text("SELECT id FROM devices")).all()]
+        assert dev_a in rows
+        assert dev_b not in rows

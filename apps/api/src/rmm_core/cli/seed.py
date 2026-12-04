@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from rmm_core.config import get_settings
 from rmm_core.modules.audit.service import record_audit
 from rmm_core.modules.departments import models as _departments_models  # noqa: F401
+from rmm_core.modules.devices import models as _devices_models  # noqa: F401
 from rmm_core.modules.identity import models as _identity_models  # noqa: F401
 from rmm_core.modules.roles.catalog import SYSTEM_PERMISSIONS, SYSTEM_ROLES
 from rmm_core.modules.roles.models import Permission, Role

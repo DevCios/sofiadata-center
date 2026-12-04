@@ -127,3 +127,32 @@ export interface AuditLogItem {
   ip_address: string | null;
   created_at: string;
 }
+
+export interface DeviceItem {
+  id: string;
+  tenant_id: string;
+  site_id: string | null;
+  department_id: string | null;
+  hostname: string;
+  os_family: string;
+  os_version: string;
+  arch: string;
+  agent_version: string;
+  status: "online" | "offline" | "revoked";
+  key_fingerprint: string;
+  last_ip: string | null;
+  last_seen_at: string | null;
+  revoked_at: string | null;
+  created_at: string;
+}
+
+export interface EnrollmentTokenCreatedItem {
+  id: string;
+  tenant_id: string;
+  name: string;
+  token_prefix: string;
+  raw_token: string;
+  max_uses: number;
+  uses_count: number;
+  expires_at: string;
+}

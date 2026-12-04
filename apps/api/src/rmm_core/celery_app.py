@@ -34,5 +34,11 @@ celery_app.conf.update(
     task_default_queue="default",
     task_default_exchange="rmm_default",
     task_default_routing_key="default",
-    beat_schedule={},
+    beat_schedule={
+        "mark-stale-devices-offline": {
+            "task": "rmm_core.devices.mark_stale_devices_offline",
+            "schedule": 60.0,
+        },
+    },
+    imports=("rmm_core.modules.devices.tasks",),
 )
