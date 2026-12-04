@@ -16,7 +16,7 @@ import {
   Users,
   Zap,
 } from "lucide-react";
-import { apiRequest } from "@/lib/api-client";
+import { apiRequest, apiRequestAll } from "@/lib/api-client";
 import { useAppContext } from "@/lib/providers";
 import type {
   AlertItem,
@@ -79,7 +79,7 @@ export default function ConsoleHomePage() {
   const tenantsQuery = useQuery({
     queryKey: ["tenants", accessToken],
     queryFn: () =>
-      apiRequest<PaginatedResponse<Tenant>>("/tenants", { token: accessToken }),
+      apiRequestAll<Tenant>("/tenants", { token: accessToken }),
     enabled: Boolean(accessToken) && hasPermission("tenants:read"),
   });
 

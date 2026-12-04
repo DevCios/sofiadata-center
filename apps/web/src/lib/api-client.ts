@@ -1,4 +1,4 @@
-import type { ApiErrorEnvelope } from "@/lib/types";
+import type { ApiErrorEnvelope, PaginatedResponse } from "@/lib/types";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080/api/v1";
@@ -60,4 +60,32 @@ export async function apiRequest<T>(
   }
 
   return parsed as T;
+}
+
+/** Largest page size the API accepts (PageParams le=100). */
+const MAX_PAGE_SIZE = 100;
+/** Safety cap so a runaway total never loops forever (10 000 items). */
+const MAX_PAGES = 100;
+
+/**
+ * Fetch every page of a paginated endpoint and merge the items.
+ * Used for selectors that must list all records, not only the first page.
+ */
+export async function apiRequestAll<T>(
+  path: string,
+  options: RequestOptions = {}
+): Promise<PaginatedResponse<T>> {
+  const separator = path.includes("?") ? "&" : "?";
+  const items: T[] = [];
+  let page = 1;
+  let last: PaginatedResponse<T>;
+  do {
+    last = await apiRequest<PaginatedResponse<T>>(
+      `${path}${separator}page=${page}&page_size=${MAX_PAGE_SIZE}`,
+      options
+    );
+    items.push(...last.items);
+    page += 1;
+  } while (page <= last.meta.total_pages && page <= MAX_PAGES);
+  return { items, meta: { ...last.meta, page: 1, page_size: items.length } };
 }

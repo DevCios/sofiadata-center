@@ -34,8 +34,8 @@ from rmm_core.shared.security import (
     generate_opaque_token,
     generate_totp_secret,
     hash_token,
+    match_totp_step,
     verify_password,
-    verify_totp_code,
 )
 
 
@@ -207,6 +207,20 @@ def authenticate_user(
     return resp
 
 
+# A step is valid for at most (2 * window + 1) * 30 s; keep it a bit longer.
+_TOTP_REUSE_TTL_SECONDS = 150
+
+
+def _consume_totp_code(user_id: uuid.UUID, secret: str, code: str) -> bool:
+    """Accept a TOTP code only once: its time step is burned in Redis after use."""
+    step = match_totp_step(secret, code)
+    if step is None:
+        return False
+    return get_state_store().register_nonce(
+        "totp", f"{user_id}:{step}", ttl_seconds=_TOTP_REUSE_TTL_SECONDS
+    )
+
+
 def verify_mfa_challenge(
     db: Session,
     *,
@@ -236,7 +250,7 @@ def verify_mfa_challenge(
         raise AuthenticationError("Método MFA no disponible.", code="MFA_NOT_CONFIGURED")
 
     secret = decrypt_mfa_secret(method.secret_encrypted)
-    if not verify_totp_code(secret, code):
+    if not _consume_totp_code(user.id, secret, code):
         record_audit(
             db,
             action="auth.mfa_failed",
@@ -318,7 +332,7 @@ def confirm_mfa_totp(
         raise DomainError("No existe una configuración MFA pendiente.", code="MFA_SETUP_NOT_FOUND")
 
     secret = decrypt_mfa_secret(method.secret_encrypted)
-    if not verify_totp_code(secret, code):
+    if not _consume_totp_code(ctx.user_id, secret, code):
         raise AuthenticationError("Código TOTP inválido.", code="INVALID_MFA_CODE")
 
     # Revoke older verified TOTP methods if rotating

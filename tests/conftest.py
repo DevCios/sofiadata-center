@@ -77,8 +77,26 @@ def client(db_engine: Engine, db_session: Session) -> Generator[TestClient, None
         yield test_client
 
 
+def _forget_used_totp_steps() -> None:
+    """Simulate a later TOTP window: drop burned steps from the in-memory test store."""
+    nonces = get_state_store()._mem_nonces
+    for key in [k for k in nonces if k.startswith("nonce:totp:")]:
+        del nonces[key]
+
+
 @pytest.fixture()
-def login(client: TestClient):  # type: ignore[no-untyped-def]
+def fresh_totp(client: TestClient):  # type: ignore[no-untyped-def]
+    """Return a current TOTP code as if a new 30 s window had started."""
+
+    def _code(secret: str) -> str:
+        _forget_used_totp_steps()
+        return pyotp.TOTP(secret).now()
+
+    return _code
+
+
+@pytest.fixture()
+def login(client: TestClient, fresh_totp):  # type: ignore[no-untyped-def]
     """Return auth headers, completing TOTP enrolment/challenge when MFA is required."""
     secrets_by_email: dict[str, str] = {}
 
@@ -87,7 +105,7 @@ def login(client: TestClient):  # type: ignore[no-untyped-def]
         assert resp.status_code == 200, resp.text
         data = resp.json()
         if data["mfa_required_challenge"]:
-            code = pyotp.TOTP(secrets_by_email[email]).now()
+            code = fresh_totp(secrets_by_email[email])
             resp = client.post(
                 "/api/v1/auth/mfa/verify",
                 json={"mfa_challenge_token": data["mfa_challenge_token"], "code": code},
@@ -102,7 +120,7 @@ def login(client: TestClient):  # type: ignore[no-untyped-def]
             confirm = client.post(
                 "/api/v1/auth/mfa/confirm",
                 headers=headers,
-                json={"code": pyotp.TOTP(secrets_by_email[email]).now()},
+                json={"code": fresh_totp(secrets_by_email[email])},
             )
             assert confirm.status_code == 200, confirm.text
         return headers

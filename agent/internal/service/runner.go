@@ -7,6 +7,8 @@ import (
 	"log"
 	"os"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"rmm/endpoint-agent/internal/client"
@@ -26,10 +28,26 @@ type Runner struct {
 	AgentVersion string
 	Hostname     string
 	StartedAt    time.Time
+
+	// workBusy is true while a job/consent cycle runs in the background, so a
+	// long job never delays the heartbeat and cycles never overlap.
+	workBusy atomic.Bool
 }
 
-// SendOnce collects supervised component status and sends a single signed heartbeat.
+// SendOnce sends a single signed heartbeat and then processes pending work
+// synchronously (used by the --once mode).
 func (r *Runner) SendOnce(ctx context.Context) (*client.HeartbeatResponse, error) {
+	resp, err := r.sendHeartbeat(ctx)
+	if err != nil {
+		return nil, err
+	}
+	r.processWork(ctx)
+	return resp, nil
+}
+
+// sendHeartbeat collects supervised component status, sends the signed
+// heartbeat and reports inventory and metrics telemetry.
+func (r *Runner) sendHeartbeat(ctx context.Context) (*client.HeartbeatResponse, error) {
 	hostname := r.Hostname
 	if hostname == "" {
 		hostname, _ = os.Hostname()
@@ -56,9 +74,26 @@ func (r *Runner) SendOnce(ctx context.Context) (*client.HeartbeatResponse, error
 	if metErr := r.Client.SendMetrics(ctx, r.State, telemetry.CollectMetrics(ctx)); metErr != nil {
 		log.Printf("WARN: metrics report failed: %v", metErr)
 	}
+	return resp, nil
+}
+
+// processWork runs pending jobs and then asks for pending remote-session consent.
+func (r *Runner) processWork(ctx context.Context) {
 	r.runPendingJobs(ctx)
 	r.askPendingConsents(ctx)
-	return resp, nil
+}
+
+// startWork launches a background work cycle unless one is already running.
+func (r *Runner) startWork(ctx context.Context, wg *sync.WaitGroup) {
+	if !r.workBusy.CompareAndSwap(false, true) {
+		return
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		defer r.workBusy.Store(false)
+		r.processWork(ctx)
+	}()
 }
 
 // runPendingJobs executes only jobs whose signature verifies against the pinned key.
@@ -94,7 +129,7 @@ func (r *Runner) askPendingConsents(ctx context.Context) {
 	if len(pending) == 0 {
 		return
 	}
-	// One prompt per cycle keeps the heartbeat inside the offline threshold.
+	// One prompt per cycle; the rest are picked up by the next work cycle.
 	req := pending[0]
 	message := fmt.Sprintf("Un técnico solicita acceso remoto (%s).\nMotivo: %s\n\n¿Permitir?", req.Mode, req.Reason)
 	approved, err := consent.Ask(message, consentTimeoutSeconds)
@@ -107,8 +142,17 @@ func (r *Runner) askPendingConsents(ctx context.Context) {
 	}
 }
 
-// RunLoop runs until ctx is canceled or device identity is revoked.
-func (r *Runner) RunLoop(ctx context.Context) error {
+// RunLoop runs until ctx is canceled or device identity is revoked. Jobs and
+// consent prompts run in a background cycle so heartbeats keep flowing while a
+// long job executes; on exit the cycle is canceled and awaited.
+func (r *Runner) RunLoop(parent context.Context) error {
+	ctx, cancel := context.WithCancel(parent)
+	var wg sync.WaitGroup
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
+
 	interval := time.Duration(r.State.HeartbeatSeconds) * time.Second
 	if interval < 5*time.Second {
 		interval = 30 * time.Second
@@ -116,7 +160,7 @@ func (r *Runner) RunLoop(ctx context.Context) error {
 
 	backoff := interval
 	for {
-		resp, err := r.SendOnce(ctx)
+		resp, err := r.sendHeartbeat(ctx)
 		if err != nil {
 			if errors.Is(err, client.ErrRevokedOrUnauthorized) {
 				log.Printf("ERROR: device identity rejected or revoked: %v", err)
@@ -139,6 +183,7 @@ func (r *Runner) RunLoop(ctx context.Context) error {
 		}
 		backoff = interval
 		log.Printf("INFO: heartbeat acknowledged (next=%s)", interval)
+		r.startWork(ctx, &wg)
 
 		select {
 		case <-ctx.Done():

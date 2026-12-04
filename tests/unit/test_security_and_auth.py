@@ -53,6 +53,7 @@ def test_login_refresh_rotation_and_replay_detection(
 def test_mfa_totp_enrollment_and_login_challenge(
     client: TestClient,
     superadmin_credentials: dict[str, str],
+    fresh_totp,  # type: ignore[no-untyped-def]
 ) -> None:
     login = client.post("/api/v1/auth/login", json=superadmin_credentials)
     access = login.json()["access_token"]
@@ -84,13 +85,30 @@ def test_mfa_totp_enrollment_and_login_challenge(
     )
     assert bad_mfa.status_code == 401
 
-    # Correct MFA code issues tokens
+    # The code already spent on enrolment cannot be replayed at login
+    reused = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={"mfa_challenge_token": challenge, "code": valid_code},
+    )
+    assert reused.status_code == 401
+    assert reused.json()["error"]["code"] == "INVALID_MFA_CODE"
+
+    # Correct MFA code from a new window issues tokens
+    good_code = fresh_totp(secret)
     good_mfa = client.post(
         "/api/v1/auth/mfa/verify",
-        json={"mfa_challenge_token": challenge, "code": pyotp.TOTP(secret).now()},
+        json={"mfa_challenge_token": challenge, "code": good_code},
     )
     assert good_mfa.status_code == 200
     assert good_mfa.json()["access_token"]
+
+    # Replaying that same code on a new challenge is rejected
+    challenge2 = client.post("/api/v1/auth/login", json=superadmin_credentials).json()["mfa_challenge_token"]
+    replay = client.post(
+        "/api/v1/auth/mfa/verify",
+        json={"mfa_challenge_token": challenge2, "code": good_code},
+    )
+    assert replay.status_code == 401
 
 
 def test_logout_revokes_access_token_immediately(

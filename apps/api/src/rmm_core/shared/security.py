@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import hmac
 import secrets
 import uuid
 from dataclasses import dataclass, field
@@ -110,11 +111,24 @@ def build_totp_uri(secret: str, email: str, issuer_name: str) -> str:
     return pyotp.totp.TOTP(secret).provisioning_uri(name=email, issuer_name=issuer_name)
 
 
-def verify_totp_code(secret: str, code: str) -> bool:
+TOTP_VALID_WINDOW = 1
+
+
+def match_totp_step(secret: str, code: str, *, now: datetime | None = None) -> int | None:
+    """Return the TOTP time step the code belongs to (±1 step of drift), or None.
+
+    Callers use the step to reject reuse of an already accepted code.
+    """
     cleaned = code.strip().replace(" ", "")
     if not cleaned.isdigit() or len(cleaned) != 6:
-        return False
-    return bool(pyotp.TOTP(secret).verify(cleaned, valid_window=1))
+        return None
+    totp = pyotp.TOTP(secret)
+    current = now or datetime.now(timezone.utc)
+    for offset in (0, -TOTP_VALID_WINDOW, TOTP_VALID_WINDOW):
+        for_time = current + timedelta(seconds=offset * totp.interval)
+        if hmac.compare_digest(totp.at(for_time), cleaned):
+            return int(totp.timecode(for_time))
+    return None
 
 
 def create_access_token(

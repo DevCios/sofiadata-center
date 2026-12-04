@@ -55,4 +55,5 @@ Etapa 5 permanece `IN_REVIEW`.
 - Verificado: `pytest tests/unit` 10/10; consola `tsc --noEmit` y `next build`; `go test ./...`; `go vet` y build `windows/amd64`; `nginx -t` (dev y prod); `ruff`, `mypy`, `bandit -ll`; RLS live 5/5 (PostgreSQL 16).
 - No verificado: Playwright E2E, `go test -race`, diálogo de consentimiento en Windows real.
 - Hallazgos altos corregidos el 2026-12-04 (`pytest tests/unit` 15/15, RLS live 5/5, `ruff`, `mypy`, `bandit`).
-- Pendiente: selector de empresas limitado a 25, reutilización de códigos TOTP dentro de su ventana, agente bloquea heartbeats durante jobs largos.
+- Hallazgos menores corregidos el 2026-12-04: selector de empresas completo, códigos TOTP de un solo uso y heartbeat del agente independiente de los jobs (`pytest tests/unit` 15/15, `ruff`, `mypy`, `bandit`, `go vet`/`go test` + build `windows/amd64`, consola `tsc` y `next build`).
+- Pendiente: `npm run lint` de la consola falla porque no existe `eslint.config.js` (ESLint 9); no se probó el agente en Windows con un job largo real.

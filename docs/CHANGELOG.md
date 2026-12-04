@@ -6,6 +6,11 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Security — 2026-12-04 (hallazgos menores)
+- Selector de empresas de la consola: carga todas las páginas (`apiRequestAll`), no solo las primeras 25.
+- Códigos TOTP de un solo uso: el paso de tiempo aceptado se marca en Redis y no puede reutilizarse ni en el inicio de sesión ni en el enrolamiento.
+- Agente: los jobs y las solicitudes de consentimiento se ejecutan en un ciclo en segundo plano; el heartbeat sigue enviándose durante jobs largos.
+
 ### Security — 2026-12-04 (hallazgos altos)
 - Restricción por sucursal aplicada a dispositivos, monitoreo, alertas, acceso remoto, automatización y tokens de enrolamiento.
 - IP del cliente: `X-Forwarded-For` solo se acepta desde un proxy interno; NGINX lo sobrescribe.
