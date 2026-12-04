@@ -97,9 +97,11 @@ def create_site(
         ip_address=_client_ip(request),
         metadata={"code": site.code, "name": site.name},
     )
-    db.commit()
+    db.flush()
     db.refresh(site)
-    return SiteOut.model_validate(site)
+    result = SiteOut.model_validate(site)
+    db.commit()
+    return result
 
 
 @router.get("/{site_id}", response_model=SiteOut)
@@ -148,9 +150,11 @@ def update_site(
         ip_address=_client_ip(request),
         metadata={"updated_fields": sorted(updates.keys())},
     )
-    db.commit()
+    db.flush()
     db.refresh(site)
-    return SiteOut.model_validate(site)
+    result = SiteOut.model_validate(site)
+    db.commit()
+    return result
 
 
 @router.delete("/{site_id}", status_code=status.HTTP_204_NO_CONTENT)

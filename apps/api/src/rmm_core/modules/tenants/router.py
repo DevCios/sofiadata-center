@@ -90,9 +90,11 @@ def create_tenant(
         ip_address=_client_ip(request),
         metadata={"slug": tenant.slug, "name": tenant.name},
     )
-    db.commit()
+    db.flush()
     db.refresh(tenant)
-    return TenantOut.model_validate(tenant)
+    result = TenantOut.model_validate(tenant)
+    db.commit()
+    return result
 
 
 @router.get("/{tenant_id}", response_model=TenantOut)
@@ -141,6 +143,8 @@ def update_tenant(
         ip_address=_client_ip(request),
         metadata={"updated_fields": sorted(updates.keys())},
     )
-    db.commit()
+    db.flush()
     db.refresh(tenant)
-    return TenantOut.model_validate(tenant)
+    result = TenantOut.model_validate(tenant)
+    db.commit()
+    return result

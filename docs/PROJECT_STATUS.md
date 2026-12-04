@@ -1,8 +1,8 @@
 # Estado del Proyecto — SOFIA DATA
 
 - **Última actualización:** 2026-12-03
-- **Etapa activa:** Etapa 1 — Core y Multi-Tenancy
-- **Estado de Etapa 1:** `IN_PROGRESS` *(implementación completa de S1.1–S1.4 + pruebas unitarias/seguridad/lint/mypy/bandit/build verificadas localmente; pendiente únicamente validación en vivo contra PostgreSQL 16 + Redis 7.4 + Playwright E2E cuando Docker esté disponible)*
+- **Etapa activa:** Etapa 1 — Core y Multi-Tenancy *(cerrada)* → Lista para Etapa 2
+- **Estado de Etapa 1:** `COMPLETED` *(aprobada explícitamente por el usuario el 2026-12-03 tras validación en vivo con Docker Compose + PostgreSQL 16 RLS + Redis 7.4 + Playwright E2E)*
 - **Skill maestro activo:** `sofia-data-engineering`
 
 ---
@@ -12,8 +12,8 @@
 | Etapa | Nombre | Estado | Sprint Actual | Observaciones |
 | :---: | :--- | :---: | :---: | :--- |
 | **0** | Arquitectura y preparación | `COMPLETED` | S0.1 (Cerrado) | Aprobada explícitamente por el usuario el 2026-12-03. ADRs `0001`–`0006` aceptados. |
-| **1** | Core y Multi-Tenancy | `IN_PROGRESS` | S1.1–S1.4 (Implementados) | Código Core API (`rmm_core`), migración Alembic + RLS, Consola Next.js, Docker Compose, NGINX y CI listos y verificados localmente. Pendiente ejecución en vivo de `tests/security/test_postgres_rls_live.py` y `tests/e2e/stage1-console.spec.ts` al contar con Docker/PostgreSQL. |
-| **2** | Endpoint Agent | `PENDING` | — | Bloqueada hasta cierre verificado y aprobación de Etapa 1. Requiere Go `1.24+`. |
+| **1** | Core y Multi-Tenancy | `COMPLETED` | S1.1–S1.4 (Cerrados) | Aprobada por el usuario el 2026-12-03. Stack Docker Compose (7/7 contenedores activos), migración Alembic + RLS, seed, `pytest` (6/6 incluyendo PostgreSQL 16 RLS live) y Playwright E2E (1/1) verificados con éxito. |
+| **2** | Endpoint Agent | `PENDING` | — | Lista para iniciar previa autorización explícita del usuario. Requiere Go `1.24+`. |
 | **3** | Inventario y Monitoreo | `PENDING` | — | Integración Zabbix Agent 2 (pendiente). |
 | **4** | Remote Access | `PENDING` | — | Integración MeshCentral (pendiente). |
 | **5** | Automation Engine | `PENDING` | — | PowerShell 7 controlado, Policy & Approval Engine. |
@@ -37,9 +37,11 @@
 
 ---
 
-## 3. Bloqueo Restante para Cerrar Etapa 1 (`COMPLETED`)
+## 3. Validación en Vivo Completada (Docker Compose Local)
 
-Conforme a la regla de veracidad técnica, la Etapa 1 **permanece `IN_PROGRESS`** hasta ejecutar en entorno real (Docker local o GitHub Actions / servidor Ubuntu):
-1. `docker compose up -d --build` + `alembic upgrade head` + `python -m rmm_core.cli.seed`.
-2. `pytest tests/security/test_postgres_rls_live.py -v` contra PostgreSQL 16 real (rol `rmm_app` con `NOBYPASSRLS`).
-3. `npx playwright test tests/e2e/stage1-console.spec.ts` contra el stack completo en ejecución.
+Todos los bloqueos previos para cerrar la Etapa 1 fueron ejecutados y verificados en entorno real:
+1. [x] `docker compose up -d --build` (7/7 contenedores activos y saludables: `postgres`, `redis`, `api`, `automation-worker`, `scheduler`, `web`, `nginx` en `http://localhost:8080`) + `alembic upgrade head` (`0001_stage1_core_rls`) + `python -m rmm_core.cli.seed` + `GET /api/v1/health/ready` (`200 OK`, `database: ok`, `redis: ok`).
+2. [x] `pytest tests/security/test_postgres_rls_live.py tests/unit -v` → **6/6 PASSED** contra PostgreSQL 16 real (rol `rmm_app` con `NOBYPASSRLS`, fail-closed, aislamiento cross-tenant, FK compuesta y `audit_logs` append-only).
+3. [x] Playwright E2E `tests/e2e/stage1-console.spec.ts` → **1/1 PASSED** contra `http://localhost:8080` (login Superadmin, creación de empresa y verificación en auditoría).
+
+> **Próximo paso:** Esperar autorización explícita del usuario para iniciar **Etapa 2 (Endpoint Agent en Go)**.

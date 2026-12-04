@@ -194,9 +194,11 @@ def create_user(
         ip_address=_client_ip(request),
         metadata={"email": user.email, "role_code": role.code},
     )
-    db.commit()
+    db.flush()
     db.refresh(user)
-    return _serialize_user(user, None if ctx.is_platform_scope and ctx.tenant_id is None else target_tenant_id)
+    result = _serialize_user(user, None if ctx.is_platform_scope and ctx.tenant_id is None else target_tenant_id)
+    db.commit()
+    return result
 
 
 def _get_scoped_user(db: Session, ctx: SecurityContext, user_id: uuid.UUID) -> User:
@@ -269,10 +271,12 @@ def update_user(
         ip_address=_client_ip(request),
         metadata={"updated_fields": sorted(payload.model_dump(exclude_unset=True).keys())},
     )
-    db.commit()
+    db.flush()
     db.refresh(user)
     tenant_scope = None if ctx.is_platform_scope and ctx.tenant_id is None else ctx.tenant_id
-    return _serialize_user(user, tenant_scope)
+    result = _serialize_user(user, tenant_scope)
+    db.commit()
+    return result
 
 
 @router.post("/{user_id}/revoke-sessions", response_model=RevokeSessionsOut)

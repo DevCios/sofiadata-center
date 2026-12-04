@@ -6,6 +6,14 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Fixed — Validación en vivo Docker Compose (Etapa 1) — 2026-12-03
+- Añadido `.gitattributes` y convertidos saltos de línea de `infrastructure/postgres/01-init-roles.sh` a `LF` para compatibilidad con hosts Windows/Docker.
+- Actualizadas dependencias Celery/Redis en `apps/api/pyproject.toml` (`celery[redis]`, `redis>=6.1.0,<8.0.0`, `packaging>=24.0,<26.0`) resolviendo arranque de `automation-worker` y `scheduler`.
+- Registrados modelos `tenants`, `sites`, `departments` e `identity` en `apps/api/src/rmm_core/cli/seed.py` antes del `flush()` de auditoría.
+- Corregido patrón post-commit `db.refresh()` bajo PostgreSQL RLS (`SET LOCAL`) en routers de `tenants`, `sites`, `departments` y `users` (`db.flush()` → `db.refresh()` → serialización antes de `db.commit()`).
+- Añadido `@field_validator` en `AuditLogOut.ip_address` para serializar `IPv4Address`/`IPv6Address` de PostgreSQL `INET` (`psycopg3`).
+- Ajustado locator estricto de tabla en `tests/e2e/stage1-console.spec.ts` (`getByRole("cell", { name: slug })`).
+
 ### Added — Etapa 1 (Core y Multi-Tenancy — Sprints 1.1 a 1.4) — 2026-12-03
 - Inicializado repositorio Git en `main`, `.gitignore`, `.env.example`, `README.md` y configuración visual brand-agnostic `config/branding/default.brand.json`.
 - Creada infraestructura reproducible con versiones fijadas: `docker-compose.yml`, `docker-compose.prod.yml`, PostgreSQL 16 (`01-init-roles.sh` con rol `rmm_app NOBYPASSRLS`), Redis 7.4 y NGINX 1.27 reverse proxy con rate limiting y cabeceras de seguridad.

@@ -26,7 +26,7 @@ test.describe("Stage 1 — Console Auth, Multi-Tenancy & Audit", () => {
     await page.getByPlaceholder("Slug (ej. acme-corp)").fill(slug);
     await page.getByRole("button", { name: "Crear empresa" }).click();
 
-    await expect(page.getByText(slug)).toBeVisible();
+    await expect(page.getByRole("cell", { name: slug })).toBeVisible();
 
     await page.getByRole("button", { name: "Auditoría" }).click();
     await expect(page.getByText("tenant.created").first()).toBeVisible();

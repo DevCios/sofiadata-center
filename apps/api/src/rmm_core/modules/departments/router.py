@@ -115,9 +115,11 @@ def create_department(
         ip_address=_client_ip(request),
         metadata={"site_id": str(site_id), "code": dept.code, "name": dept.name},
     )
-    db.commit()
+    db.flush()
     db.refresh(dept)
-    return DepartmentOut.model_validate(dept)
+    result = DepartmentOut.model_validate(dept)
+    db.commit()
+    return result
 
 
 @router.patch("/departments/{department_id}", response_model=DepartmentOut)
@@ -153,9 +155,11 @@ def update_department(
         ip_address=_client_ip(request),
         metadata={"updated_fields": sorted(updates.keys())},
     )
-    db.commit()
+    db.flush()
     db.refresh(dept)
-    return DepartmentOut.model_validate(dept)
+    result = DepartmentOut.model_validate(dept)
+    db.commit()
+    return result
 
 
 @router.delete("/departments/{department_id}", status_code=status.HTTP_204_NO_CONTENT)

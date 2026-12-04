@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class AuditLogOut(BaseModel):
@@ -22,3 +22,10 @@ class AuditLogOut(BaseModel):
     ip_address: str | None
     metadata: dict[str, Any] = Field(alias="metadata_")
     created_at: datetime
+
+    @field_validator("ip_address", mode="before")
+    @classmethod
+    def _coerce_ip_address(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        return str(value)

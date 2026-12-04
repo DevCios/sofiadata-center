@@ -48,5 +48,5 @@
 | **Backend SAST (Bandit)** | `bandit -r apps/api/src/rmm_core -ll` | `0 Low / 0 Medium / 0 High` (3.068 LOC) | `PASS` |
 | **Frontend Types (`tsc`)** | `npm run typecheck` (`apps/web`) | `0 errors` | `PASS` |
 | **Frontend Build (`next build`)** | `npm run build` (`apps/web`) | Compilación standalone exitosa (`/`, `/login`) | `PASS` |
-| **Live PostgreSQL 16 RLS & Audit** | `pytest tests/security/test_postgres_rls_live.py -v` | **Pendiente:** requiere PostgreSQL 16 / Docker (no instalado en host local; configurado automáticamente en `.github/workflows/ci-backend.yml`) | `PENDING_ENV` |
-| **Playwright E2E Console** | `npx playwright test tests/e2e/stage1-console.spec.ts` | **Pendiente:** requiere stack completo en ejecución (Docker Compose / staging) | `PENDING_ENV` |
+| **Live PostgreSQL 16 RLS & Audit** | `pytest tests/security/test_postgres_rls_live.py tests/unit -v` (en Docker Compose contra PG 16 real) | `6 passed` (fail-closed `rmm_app NOBYPASSRLS`, aislamiento cross-tenant, FK compuesta, `audit_logs` append-only + 5 unitarias) | `PASS` |
+| **Playwright E2E Console** | `tests/e2e/stage1-console.spec.ts` contra `http://localhost:8080` | `1 passed` (login Superadmin, creación de tenant, verificación en tabla/selector y rastro `tenant.created` en Auditoría) | `PASS` |
