@@ -6,6 +6,9 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Changed — 2026-12-04
+- Etapa 5 (Automation Engine) cerrada como `COMPLETED` con aprobación del usuario; [informe de cierre](./development/stage-5-closure-report.md). ROADMAP y KNOWN_ISSUES actualizados.
+
 ### Fixed — 2026-12-04
 - Consola: añadido `eslint.config.mjs` (ESLint 9) para que `npm run lint` funcione; corregidos los dos avisos que mostraba (`providers.tsx`, `postcss.config.mjs`).
 

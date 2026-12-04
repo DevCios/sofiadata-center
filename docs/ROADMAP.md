@@ -1,7 +1,7 @@
 # Roadmap Oficial de Desarrollo — SOFIA DATA
 
 - **Versión:** 2.0 (Etapa 0)
-- **Última actualización:** 2026-12-03
+- **Última actualización:** 2026-12-04
 - **Objetivo de Validación Inicial:** Piloto comercial y técnico con **~100 dispositivos** distribuidos entre múltiples empresas.
 
 ---
@@ -18,26 +18,27 @@ Cada etapa se desarrolla en sprints incrementales y concluye con pruebas verific
 - **Objetivo:** Inspeccionar repositorio, definir arquitectura definitiva, ADRs, modelo de datos, contratos API, seguridad multi-tenant, licencias, monorepo, QA y criterios de Etapa 1.
 - **Entregables:** Documentación fundacional en `docs/` y `ADR-0001`..`ADR-0006` (aceptados el 2026-12-03).
 
-### Etapa 1 — Core y Multi-Tenancy (`IN_PROGRESS`)
+### Etapa 1 — Core y Multi-Tenancy (`COMPLETED`)
 - **Objetivo:** Plataforma central operativa (Core API + PostgreSQL RLS + Redis + Console Web inicial).
 - **Alcance:** Autenticación, MFA, sesiones revocables, Tenants, Sites, Departments, Users, Roles, Permissions, Auditoría inmutable, migraciones Alembic, Dashboard inicial y CI/CD base.
 - **Criterios de aceptación detallados:** [stage-1-acceptance-and-sprints.md](./development/stage-1-acceptance-and-sprints.md).
 
-### Etapa 2 — Endpoint Agent (`PENDING`)
+### Etapa 2 — Endpoint Agent (`COMPLETED`)
 - **Objetivo:** Conectar equipos Windows de forma segura detrás de NAT sin exponer RDP/WinRM/SSH.
 - **Alcance:** Agente supervisor Go, servicio Windows, identidad Ed25519, enrolamiento con token de un solo uso, heartbeat con protección anti-replay, registro de dispositivos, detección online/offline, revocación inmediata e instalador MSI inicial firmado.
 
-### Etapa 3 — Inventario y Monitoreo (`PENDING`)
+### Etapa 3 — Inventario y Monitoreo (`COMPLETED`)
 - **Objetivo:** Monitoreo centralizado e inventario de activos.
 - **Alcance:** Inventario HW/SW, CPU/RAM/Disco/Red, procesos, servicios, eventos Windows, historial de métricas, alertas base e integración desacoplada con **Zabbix Agent 2** (supervisado sin fusionar código).
 
-### Etapa 4 — Remote Access (`PENDING`)
+### Etapa 4 — Remote Access (`COMPLETED`)
 - **Objetivo:** Soporte remoto seguro y auditado detrás de NAT.
 - **Alcance:** Integración desacoplada con **MeshCentral** / **MeshAgent** vía adaptador (`meshcentral-bridge`): escritorio remoto, terminal, transferencia de archivos, gestión de sesiones, permisos RBAC, consentimiento y auditoría.
 
-### Etapa 5 — Automation Engine (`PENDING`)
+### Etapa 5 — Automation Engine (`COMPLETED`)
 - **Objetivo:** Motor propio de automatización controlada.
 - **Alcance:** Script Library, Task Manager, Job Dispatcher, Scheduler (Celery Beat), Policy Engine, Approval Engine, Execution History, **PowerShell 7** controlado, ejecución individual/masiva, idempotencia, timeouts, cancelación y auditoría.
+- **Cierre:** aprobado el 2026-12-04 — [informe de cierre](./development/stage-5-closure-report.md).
 
 ### Etapa 6 — Software y Patch Management (`PENDING`)
 - **Objetivo:** Gestión centralizada de aplicaciones y actualizaciones.

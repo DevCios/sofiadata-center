@@ -1,7 +1,7 @@
 # Problemas Detectados, Limitaciones y Pendientes — SOFIA DATA
 
-- **Última actualización:** 2026-12-03
-- **Etapa:** Etapa 0 (`IN_REVIEW`)
+- **Última actualización:** 2026-12-04
+- **Etapa:** Etapa 5 cerrada (`COMPLETED`); Etapa 6 pendiente
 
 ---
 
@@ -30,10 +30,21 @@
 
 Conforme a la regla de honestidad operativa de `sofia-data-engineering`, las siguientes integraciones **no existen todavía** y no se simularán en producción:
 
-- **Zabbix Agent 2 / Monitoring Bridge:** `PENDIENTE` (Etapa 3).
-- **MeshCentral / MeshAgent / Remote Access Bridge:** `PENDIENTE` (Etapa 4).
-- **PowerShell 7 Execution Runner:** `PENDIENTE` (Etapa 5).
+- **Zabbix Agent 2 / Monitoring Bridge:** implementado en Etapa 3.
+- **MeshCentral / MeshAgent / Remote Access Bridge:** implementado en Etapa 4.
+- **PowerShell 7 Execution Runner:** implementado en Etapa 5.
 - **WinGet / Windows Update Orchestration:** `PENDIENTE` (Etapa 6).
 - **Ansible & SNMP Network Monitoring:** `PENDIENTE` (Etapa 7).
 - **Wazuh & Microsoft Defender (SOFIA DATA SECURITY):** `PENDIENTE` (Etapa 8; explícitamente excluido del MVP RMM).
 - **Certificado de Code Signing (Windows EV/OV) para MSI y binario Go:** `PENDIENTE` de provisión comercial antes de producción/piloto en Etapa 2.
+
+---
+
+## 4. Pendientes al cierre de la Etapa 5 (2026-12-04)
+
+| ID | Severidad | Pendiente | Acción |
+| :--- | :---: | :--- | :--- |
+| `S5-001` | **Media** | ADR-0007 sigue en estado Propuesto. | Aprobación formal del usuario. |
+| `S5-002` | **Media** | Diálogo de consentimiento (`WTSSendMessageW`) y heartbeat durante jobs largos sin probar en Windows real. | Prueba manual en un equipo Windows enrolado. |
+| `S5-003` | **Baja** | Playwright E2E y `go test -race` no re-ejecutados tras las correcciones del 2026-12-04. | Ejecutar antes del piloto. |
+| `S5-004` | **Baja** | El agente recibe una ejecución por ciclo de sondeo (≈ 30 s). | Evaluar sondeo inmediato tras completar un job si hay colas largas. |

@@ -1,8 +1,8 @@
 # Estado del Proyecto — SOFIA DATA
 
-- **Última actualización:** 2026-12-03
-- **Etapa activa:** Etapa 5 — Automation Engine
-- **Estado de Etapa 5:** `IN_REVIEW` *(implementación y verificación en vivo completas: migración `0005_stage5_automation_rls`, Script Library con SHA-256, validación de parámetros, Job Dispatcher con concurrencia y programación Celery Beat, Policy & Approval Engine, ejecutor controlado PowerShell 7/`sh` en agente Go con verificación SHA-256, UI Web Automatización, `pytest` 14/14 incluyendo 5 suites RLS live en PostgreSQL 16, Go 5/5 `-race` + build `windows/amd64` y Playwright E2E; esperando aprobación explícita del usuario para cerrar Etapa 5 y pasar a Etapa 6)*
+- **Última actualización:** 2026-12-04
+- **Etapa activa:** ninguna — Etapa 5 cerrada; Etapa 6 pendiente de autorización explícita
+- **Estado de Etapa 5:** `COMPLETED` *(cierre aprobado por el usuario el 2026-12-04; ver [informe de cierre](./development/stage-5-closure-report.md))*
 - **Skill maestro activo:** `sofia-data-engineering`
 
 ---
@@ -16,7 +16,7 @@
 | **2** | Endpoint Agent | `COMPLETED` | S2.1–S2.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`70a8efb`). |
 | **3** | Inventario y Monitoreo | `COMPLETED` | S3.1–S3.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`e2c3d6b`). |
 | **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`914cb52`). |
-| **5** | Automation Engine | `IN_REVIEW` | S5.1–S5.4 (Validados) | Backend `automation` + migración `0005` + RLS live, ejecutor Go `executor` con SHA-256 + `pwsh`/`sh` (`go test -race` 5/5 + `endpoint-agent.exe` 6.0 MB), UI Web Automatización, `pytest` 14/14 y Playwright E2E verificados. Pendiente aprobación explícita del usuario para cerrar como `COMPLETED`. |
+| **5** | Automation Engine | `COMPLETED` | S5.1–S5.4 (Cerrados) | Aprobada por el usuario el 2026-12-04 (`c5b4d3f`). ADR-0007 sigue Propuesto. [Informe de cierre](./development/stage-5-closure-report.md). |
 | **6** | Software y Patch Management | `PENDING` | — | WinGet + Windows Update. |
 | **7** | Gestión avanzada | `PENDING` | — | Network Monitoring (SNMP), tickets/SLA, reporting, Ansible. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |
@@ -50,7 +50,7 @@ Todos los bloqueos previos para cerrar la Etapa 1 fueron ejecutados y verificado
 
 ## Correcciones de seguridad — 2026-12-04 (ADR-0007)
 
-Etapa 5 permanece `IN_REVIEW`.
+Etapa 5 cerrada como `COMPLETED` el 2026-12-04 tras estas correcciones.
 
 - Verificado: `pytest tests/unit` 10/10; consola `tsc --noEmit` y `next build`; `go test ./...`; `go vet` y build `windows/amd64`; `nginx -t` (dev y prod); `ruff`, `mypy`, `bandit -ll`; RLS live 5/5 (PostgreSQL 16).
 - No verificado: Playwright E2E, `go test -race`, diálogo de consentimiento en Windows real.
@@ -58,3 +58,5 @@ Etapa 5 permanece `IN_REVIEW`.
 - Hallazgos menores corregidos el 2026-12-04: selector de empresas completo, códigos TOTP de un solo uso y heartbeat del agente independiente de los jobs (`pytest tests/unit` 15/15, `ruff`, `mypy`, `bandit`, `go vet`/`go test` + build `windows/amd64`, consola `tsc` y `next build`).
 - `npm run lint` de la consola restaurado con `eslint.config.mjs` (ESLint 9, configuración plana de Next.js): 0 errores, 0 avisos.
 - Pendiente: no se probó el agente en Windows con un job largo real.
+
+> **Próximo paso:** esperar autorización explícita del usuario para iniciar **Etapa 6 (Software y Patch Management)**.
