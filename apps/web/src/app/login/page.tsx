@@ -27,6 +27,7 @@ export default function LoginPage() {
   const [mfaCode, setMfaCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [enrollment, setEnrollment] = useState<TokenResponse | null>(null);
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false);
 
   const {
     register,
@@ -73,6 +74,11 @@ export default function LoginPage() {
         method: "POST",
         body: { mfa_challenge_token: mfaChallengeToken, code: mfaCode },
       });
+      if (resp.mfa_recovery_used && resp.access_token) {
+        // Signed in with a recovery code: offer to enrol a new authenticator.
+        setEnrollment(resp);
+        return;
+      }
       if (resp.access_token && resp.user) {
         setSession(resp.access_token, resp.user);
         router.push("/");
@@ -89,6 +95,11 @@ export default function LoginPage() {
     setSession(enrollment.access_token, { ...enrollment.user, is_mfa_enabled: true });
     router.push("/");
   };
+
+  const recoveryNotice = enrollment?.mfa_recovery_used
+    ? `Entró con un código de recuperación (le quedan ${enrollment.recovery_codes_remaining ?? 0}). ` +
+      "Configure ahora un nuevo autenticador; los códigos anteriores dejarán de valer."
+    : undefined;
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4">
@@ -117,6 +128,8 @@ export default function LoginPage() {
             token={enrollment.access_token}
             tenantId={enrollment.user?.memberships.find((m) => m.tenant_id)?.tenant_id ?? null}
             onCompleted={completeEnrollment}
+            notice={recoveryNotice}
+            onSkip={enrollment.mfa_recovery_used ? completeEnrollment : undefined}
           />
         ) : !mfaChallengeToken ? (
           <form onSubmit={handleSubmit(onSubmitLogin)} className="space-y-4">
@@ -151,7 +164,11 @@ export default function LoginPage() {
           <form onSubmit={onSubmitMfa} className="space-y-4">
             <div className="flex items-center gap-2 rounded-lg bg-blue-50 p-3 text-xs text-blue-800">
               <ShieldCheck className="h-4 w-4 shrink-0" />
-              <span>Ingrese el código TOTP de 6 dígitos de su autenticador.</span>
+              <span>
+                {useRecoveryCode
+                  ? "Ingrese uno de sus códigos de recuperación (formato XXXXXX-XXXXXX)."
+                  : "Ingrese el código TOTP de 6 dígitos de su autenticador."}
+              </span>
             </div>
             <div>
               <label htmlFor="mfa-code" className="mb-1 block text-xs font-medium text-slate-700">
@@ -159,16 +176,27 @@ export default function LoginPage() {
               </label>
               <Input
                 id="mfa-code"
-                inputMode="numeric"
-                maxLength={6}
+                inputMode={useRecoveryCode ? "text" : "numeric"}
+                autoComplete="one-time-code"
+                maxLength={useRecoveryCode ? 13 : 6}
                 value={mfaCode}
                 onChange={(e) => setMfaCode(e.target.value)}
-                placeholder="000000"
+                placeholder={useRecoveryCode ? "XXXXXX-XXXXXX" : "000000"}
               />
             </div>
             <Button type="submit" disabled={submitting} className="w-full">
               {submitting ? "Validando MFA..." : "Verificar código"}
             </Button>
+            <button
+              type="button"
+              onClick={() => {
+                setUseRecoveryCode((v) => !v);
+                setMfaCode("");
+              }}
+              className="w-full text-center text-xs text-slate-500 underline hover:text-slate-700"
+            >
+              {useRecoveryCode ? "Usar el código de mi autenticador" : "¿Perdió su autenticador? Use un código de recuperación"}
+            </button>
           </form>
         )}
       </div>

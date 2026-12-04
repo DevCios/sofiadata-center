@@ -12,7 +12,8 @@ class LoginRequest(BaseModel):
 
 class MfaVerifyRequest(BaseModel):
     mfa_challenge_token: str = Field(min_length=16)
-    code: str = Field(min_length=6, max_length=8)
+    # A 6-digit TOTP code or a recovery code such as "A1B2C3-D4E5F6".
+    code: str = Field(min_length=6, max_length=32)
 
 
 class MfaConfirmRequest(BaseModel):
@@ -49,6 +50,10 @@ class TokenResponse(BaseModel):
     mfa_required_challenge: bool = False
     mfa_challenge_token: str | None = None
     mfa_setup_required: bool = False
+    # Set when the session was opened with a recovery code: the console offers
+    # to enrol a new authenticator, which also replaces the recovery codes.
+    mfa_recovery_used: bool = False
+    recovery_codes_remaining: int | None = None
     user: AuthUserOut | None = None
 
 

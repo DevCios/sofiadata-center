@@ -56,3 +56,5 @@ Conforme a la regla de honestidad operativa de `sofia-data-engineering`, las sig
 | `S6-001` | **Media** | Colector de software y escaneo de Windows Update sin probar en un Windows real. | Instalar el agente 0.4.0 en un equipo de pruebas. |
 | `S6-002` | **Baja** | No se recogen aplicaciones instaladas por usuario (HKU) ni apps de Microsoft Store. | Evaluar en S6.2 junto con `winget list`. |
 | `S6-003` | **Baja** | El inventario de software se guarda como JSONB; no hay consultas por aplicación en toda la flota. | Normalizar si S6.2/S6.4 lo necesitan. |
+| `AUTH-001` | **Resuelto** | Códigos de recuperación MFA utilizables y visibles al activar MFA (2026-12-04). | — |
+| `DEP-001` | **Media** | Las dependencias Python solo tienen rangos, sin archivo de bloqueo: cada build puede instalar versiones nuevas (así llegó `opentelemetry-api` 1.46 y rompió la API). | Generar un lockfile o archivo de restricciones (`pip-tools`/`uv`) y usarlo en Docker y CI. |

@@ -35,13 +35,22 @@ test.describe("Stage 1 — Console Auth, Multi-Tenancy & Audit", () => {
     // Mandatory MFA (ADR-0007): enrol on first login, otherwise answer the challenge.
     const codeInput = page.getByLabel("Código MFA");
     await expect(codeInput).toBeVisible();
+    // During enrolment the key sits in a collapsed <details> next to the QR code,
+    // so detect it by presence and read its text content, not its visibility.
     const secretBox = page.getByTestId("mfa-secret");
-    const enrolling = await secretBox.isVisible();
+    const enrolling = (await secretBox.count()) > 0;
     if (enrolling) await expect(secretBox).not.toHaveText("Generando...");
-    const secret = enrolling ? (await secretBox.innerText()).trim() : process.env.E2E_ADMIN_TOTP_SECRET;
+    const secret = enrolling
+      ? ((await secretBox.textContent()) ?? "").trim()
+      : process.env.E2E_ADMIN_TOTP_SECRET;
     if (!secret) throw new Error("MFA already enrolled: set E2E_ADMIN_TOTP_SECRET");
     await codeInput.fill(totp(secret));
     await page.getByRole("button", { name: enrolling ? "Activar MFA" : "Verificar código" }).click();
+    if (enrolling) {
+      // Recovery codes are shown once after enrolment.
+      await expect(page.getByTestId("mfa-recovery-codes").locator("li")).toHaveCount(8);
+      await page.getByRole("button", { name: "Ya los guardé, continuar" }).click();
+    }
 
     await expect(page.getByText("Empresa activa (Tenant):")).toBeVisible();
 

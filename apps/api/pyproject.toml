@@ -9,6 +9,9 @@ description = "Brand-agnostic multi-tenant modular monolith core for enterprise 
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.115.0,<1.0.0",
+    # FastAPI 0.165 native telemetry breaks with opentelemetry-api 1.46 (get_logger
+    # signature change: every request returns 500). Remove once FastAPI supports it.
+    "opentelemetry-api>=1.30.0,<1.46.0",
     "uvicorn[standard]>=0.32.0,<1.0.0",
     "pydantic[email]>=2.10.0,<3.0.0",
     "pydantic-settings>=2.6.0,<3.0.0",

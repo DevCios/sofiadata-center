@@ -6,6 +6,12 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Changed — 2026-12-04 (MFA y dependencias)
+- Alta de MFA: código QR generado en el navegador con `qrcode.react` (la clave no sale a servicios externos); la clave manual queda como alternativa. El alta se solicita una sola vez aunque React ejecute los efectos dos veces.
+- Códigos de recuperación MFA utilizables: se muestran una vez al activar MFA, permiten entrar una sola vez (`auth.mfa_recovery_code_used` en auditoría) y la consola ofrece configurar un autenticador nuevo, que reemplaza los códigos anteriores. El MFA no se desactiva al usarlos.
+- `/auth/mfa/verify` limitado a 5 intentos por usuario cada 5 minutos (antes sin límite: el código TOTP era adivinable por fuerza bruta).
+- API: `opentelemetry-api` fijado a `<1.46`; la 1.46 hace que FastAPI 0.165 responda 500 a todas las peticiones.
+
 ### Added — 2026-12-04 (Etapa 6, Sprint S6.1)
 - Agente 0.4.0: inventario de software instalado (registro de Windows) y escaneo de Windows Update en segundo plano cada 6 h; el inventario se envía solo cuando cambia.
 - API: validación estricta del software reportado; módulo `software` con `POST /agent/patches` y `GET /devices/{id}/patches`; migración `0006_stage6_patch_state_rls` con RLS.

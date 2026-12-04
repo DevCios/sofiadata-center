@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hmac
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -207,6 +209,49 @@ def authenticate_user(
     return resp
 
 
+# Failed-guess budget per user for the MFA challenge (TOTP and recovery codes).
+_MFA_VERIFY_LIMIT = 5
+_MFA_VERIFY_WINDOW_SECONDS = 300
+_TOTP_CODE = re.compile(r"^\d{6}$")
+_RECOVERY_CODE = re.compile(r"^([0-9A-F]{6})-?([0-9A-F]{6})$")
+
+
+def _normalize_recovery_code(code: str) -> str | None:
+    cleaned = code.strip().replace(" ", "").upper()
+    match = _RECOVERY_CODE.match(cleaned)
+    return f"{match.group(1)}-{match.group(2)}" if match else None
+
+
+def _consume_recovery_code(db: Session, user_id: uuid.UUID, code: str) -> int | None:
+    """Burn a recovery code. Returns the codes left, or None if it is not valid."""
+    normalized = _normalize_recovery_code(code)
+    if normalized is None:
+        return None
+    method = db.execute(
+        select(UserMfaMethod)
+        .where(
+            UserMfaMethod.user_id == user_id,
+            UserMfaMethod.method_type == "recovery_codes",
+            UserMfaMethod.is_verified.is_(True),
+            UserMfaMethod.revoked_at.is_(None),
+        )
+        .order_by(UserMfaMethod.created_at.desc())
+        .limit(1)
+        .with_for_update()
+    ).scalar_one_or_none()
+    if method is None:
+        return None
+    hashes = [h for h in decrypt_mfa_secret(method.secret_encrypted).split("\n") if h]
+    candidate = hash_token(normalized)
+    matched = next((h for h in hashes if hmac.compare_digest(h, candidate)), None)
+    if matched is None:
+        return None
+    remaining = [h for h in hashes if h != matched]
+    method.secret_encrypted = encrypt_mfa_secret("\n".join(remaining))
+    method.last_used_at = utcnow()
+    return len(remaining)
+
+
 # A step is valid for at most (2 * window + 1) * 30 s; keep it a bit longer.
 _TOTP_REUSE_TTL_SECONDS = 150
 
@@ -238,6 +283,11 @@ def verify_mfa_challenge(
     if user is None:
         raise AuthenticationError("Usuario inválido.", code="INVALID_CREDENTIALS")
 
+    if not get_state_store().check_rate_limit(
+        f"mfa_verify:{user.id}", limit=_MFA_VERIFY_LIMIT, window_seconds=_MFA_VERIFY_WINDOW_SECONDS
+    ):
+        raise RateLimitError("Demasiados intentos de verificación MFA. Espere unos minutos.")
+
     method = db.execute(
         select(UserMfaMethod).where(
             UserMfaMethod.user_id == user.id,
@@ -249,8 +299,13 @@ def verify_mfa_challenge(
     if method is None:
         raise AuthenticationError("Método MFA no disponible.", code="MFA_NOT_CONFIGURED")
 
-    secret = decrypt_mfa_secret(method.secret_encrypted)
-    if not _consume_totp_code(user.id, secret, code):
+    recovery_remaining: int | None = None
+    if _TOTP_CODE.match(code.strip().replace(" ", "")):
+        verified = _consume_totp_code(user.id, decrypt_mfa_secret(method.secret_encrypted), code)
+    else:
+        recovery_remaining = _consume_recovery_code(db, user.id, code)
+        verified = recovery_remaining is not None
+    if not verified:
         record_audit(
             db,
             action="auth.mfa_failed",
@@ -263,18 +318,24 @@ def verify_mfa_challenge(
         db.commit()
         raise AuthenticationError("Código MFA inválido.", code="INVALID_MFA_CODE")
 
-    method.last_used_at = utcnow()
+    if recovery_remaining is None:
+        method.last_used_at = utcnow()
     resp = _issue_session(db, user=user, ip_address=ip_address, user_agent=user_agent)
     record_audit(
         db,
-        action="auth.mfa_verified",
+        action="auth.mfa_recovery_code_used" if recovery_remaining is not None else "auth.mfa_verified",
         resource_type="user",
         resource_id=user.id,
         actor_id=user.id,
         outcome="success",
         ip_address=ip_address,
+        metadata={"recovery_codes_remaining": recovery_remaining} if recovery_remaining is not None else None,
     )
     db.commit()
+    if recovery_remaining is not None:
+        resp = resp.model_copy(
+            update={"mfa_recovery_used": True, "recovery_codes_remaining": recovery_remaining}
+        )
     return resp
 
 
@@ -346,6 +407,17 @@ def confirm_mfa_totp(
     ).scalars().all()
     for old in older:
         old.revoked_at = utcnow()
+
+    # New recovery codes replace any earlier set.
+    old_recovery = db.execute(
+        select(UserMfaMethod).where(
+            UserMfaMethod.user_id == ctx.user_id,
+            UserMfaMethod.method_type == "recovery_codes",
+            UserMfaMethod.revoked_at.is_(None),
+        )
+    ).scalars().all()
+    for old_set in old_recovery:
+        old_set.revoked_at = utcnow()
 
     method.is_verified = True
     method.last_used_at = utcnow()

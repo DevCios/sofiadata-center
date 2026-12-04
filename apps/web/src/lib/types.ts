@@ -63,6 +63,8 @@ export interface TokenResponse {
   mfa_required_challenge: boolean;
   mfa_challenge_token: string | null;
   mfa_setup_required: boolean;
+  mfa_recovery_used?: boolean;
+  recovery_codes_remaining?: number | null;
   user: AuthUser | null;
 }
 
