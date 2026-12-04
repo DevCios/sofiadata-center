@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from datetime import datetime, timezone
 
@@ -22,14 +23,18 @@ from rmm_core.modules.automation.schemas import (
 from rmm_core.modules.devices.models import Device
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.monitoring.router import _authenticate_agent_request
+from rmm_core.shared import job_signing
 from rmm_core.shared.db import get_db
-from rmm_core.shared.errors import DomainError, NotFoundError
+from rmm_core.shared.errors import AuthorizationError, DomainError, NotFoundError
 from rmm_core.shared.pagination import PageParams, PaginatedResponse, build_paginated
 from rmm_core.shared.security import SecurityContext
 
 router = APIRouter(tags=["Automation Engine"])
 
 BULK_APPROVAL_THRESHOLD = 5
+JOB_SIGNATURE_TTL_SECONDS = 300
+
+logger = logging.getLogger(__name__)
 
 
 def _client_ip(request: Request) -> str | None:
@@ -66,6 +71,31 @@ def _refresh_job_aggregate_status(db: Session, job: AutomationJob) -> None:
         job.status = "completed_with_errors" if ("failed" in statuses or "timed_out" in statuses) else "canceled"
     elif "running" in statuses:
         job.status = "running"
+
+
+def _sign_dispatch(
+    device_id: uuid.UUID,
+    run: AutomationJobRun,
+    job: AutomationJob,
+    script: AutomationScript,
+    now: datetime,
+) -> AgentPolledJobOut:
+    """Bind everything the agent will execute to one signature (ADR-0007)."""
+    signed_payload, signature = job_signing.sign_job(
+        {
+            "run_id": str(run.id),
+            "job_id": str(job.id),
+            "device_id": str(device_id),
+            "script_name": script.name,
+            "shell": script.shell,
+            "body": script.body,
+            "sha256_hash": script.sha256_hash,
+            "parameters": job.parameters,
+            "timeout_seconds": job.timeout_seconds,
+            "expires_at": int(now.timestamp()) + JOB_SIGNATURE_TTL_SECONDS,
+        }
+    )
+    return AgentPolledJobOut(run_id=run.id, signed_payload=signed_payload, signature=signature)
 
 
 # =============================================================================
@@ -105,7 +135,7 @@ def create_script(
         tenant_id=tenant_id,
         name=payload.name.strip(),
         description=payload.description.strip(),
-        shell=payload.shell,
+        shell=payload.shell,  # nosec B604
         body=payload.body,
         sha256_hash=digest,
         parameters_schema=payload.parameters_schema,
@@ -222,6 +252,9 @@ def create_job(
         script.requires_approval
         or script.risk_level in ("high", "critical")
         or len(unique_device_ids) > BULK_APPROVAL_THRESHOLD
+        # The risk level is declared by the script author, so it cannot be trusted
+        # on its own: creators without approval rights always need a second person.
+        or not ctx.has_permission("automation:approve")
     )
 
     scheduled_for = payload.scheduled_for
@@ -298,6 +331,23 @@ def approve_job(
         raise NotFoundError("Job de automatización no encontrado.", code="JOB_NOT_FOUND")
     if job.status != "awaiting_approval":
         raise DomainError("El job no está pendiente de aprobación.", code="INVALID_JOB_STATE")
+
+    if job.created_by_user_id == ctx.user_id:
+        record_audit(
+            db,
+            action="automation.job_self_approval_denied",
+            resource_type="automation_job",
+            resource_id=job.id,
+            tenant_id=tenant_id,
+            actor_id=ctx.user_id,
+            outcome="denied",
+            ip_address=_client_ip(request),
+        )
+        db.commit()
+        raise AuthorizationError(
+            "El creador de un job no puede aprobarlo.",
+            code="SELF_APPROVAL_FORBIDDEN",
+        )
 
     now = datetime.now(timezone.utc)
     sched = job.scheduled_for
@@ -389,6 +439,10 @@ async def poll_agent_jobs(
         request, db, x_device_id, x_timestamp, x_nonce, x_signature
     )
 
+    if not job_signing.is_configured():
+        logger.error("JOB_SIGNING_PRIVATE_KEY is not configured; no automation jobs dispatched.")
+        return []
+
     pending_runs = list(
         db.execute(
             select(AutomationJobRun)
@@ -437,16 +491,7 @@ async def poll_agent_jobs(
         run.started_at = now
         job.status = "running"
         dispatched.append(
-            AgentPolledJobOut(
-                run_id=run.id,
-                job_id=job.id,
-                script_name=script.name,
-                shell=script.shell,
-                body=script.body,
-                sha256_hash=script.sha256_hash,
-                parameters=job.parameters,
-                timeout_seconds=job.timeout_seconds,
-            )
+            _sign_dispatch(device.id, run, job, script, now)
         )
 
     db.commit()

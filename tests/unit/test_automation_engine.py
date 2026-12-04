@@ -5,11 +5,11 @@ import json
 import time
 import uuid
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
-
 from rmm_core.modules.devices.crypto import build_canonical_signing_payload
+from rmm_core.shared import job_signing
 
 
 def _gen_ed25519() -> tuple[Ed25519PrivateKey, str]:
@@ -35,13 +35,9 @@ def _sign(priv: Ed25519PrivateKey, device_id: str, path: str, body: bytes) -> di
 def test_automation_script_approval_dispatch_execution_cancel_and_isolation(
     client: TestClient,
     superadmin_credentials: dict[str, str],
+    login,  # type: ignore[no-untyped-def]
 ) -> None:
-    login = client.post(
-        "/api/v1/auth/login",
-        json={"email": superadmin_credentials["email"], "password": superadmin_credentials["password"]},
-    )
-    assert login.status_code == 200
-    auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    auth = login(superadmin_credentials["email"], superadmin_credentials["password"])
 
     t_a = client.post("/api/v1/tenants", headers=auth, json={"slug": "auto-a", "name": "Auto A"}).json()["id"]
     t_b = client.post("/api/v1/tenants", headers=auth, json={"slug": "auto-b", "name": "Auto B"}).json()["id"]
@@ -119,7 +115,38 @@ def test_automation_script_approval_dispatch_execution_cancel_and_isolation(
     assert client.post(f"/api/v1/automation/jobs/{job_id}/approve", headers={**auth, "X-Tenant-ID": t_b}).status_code == 404
 
     # 6. Approve job in Tenant A -> agent poll now receives job with SHA-256 hash
-    app_resp = client.post(f"/api/v1/automation/jobs/{job_id}/approve", headers={**auth, "X-Tenant-ID": t_a})
+    own = client.post(f"/api/v1/automation/jobs/{job_id}/approve", headers={**auth, "X-Tenant-ID": t_a})
+    assert own.status_code == 403
+    assert own.json()["error"]["code"] == "SELF_APPROVAL_FORBIDDEN"
+
+    def _create_user(email: str, role: str) -> dict[str, str]:
+        password = "SecondPerson!Password2026"
+        created = client.post(
+            "/api/v1/users",
+            headers=auth,
+            json={"email": email, "full_name": role, "password": password, "role_code": role, "tenant_id": t_a},
+        )
+        assert created.status_code == 201, created.text
+        return login(email, password)
+
+    approver = _create_user("approver@auto-a.example.com", "tenant_admin")
+
+    # A technician cannot bypass approval by declaring a script as low risk
+    technician = _create_user("tech@auto-a.example.com", "technician")
+    low = client.post(
+        "/api/v1/automation/scripts",
+        headers=technician,
+        json={"name": "Harmless", "shell": "pwsh", "body": "Get-Date", "risk_level": "low"},
+    ).json()["id"]
+    tech_job = client.post(
+        "/api/v1/automation/jobs",
+        headers=technician,
+        json={"script_id": low, "name": "Tech Job", "device_ids": [dev_id]},
+    )
+    assert tech_job.status_code == 201, tech_job.text
+    assert tech_job.json()["status"] == "awaiting_approval"
+
+    app_resp = client.post(f"/api/v1/automation/jobs/{job_id}/approve", headers=approver)
     assert app_resp.status_code == 200
     assert app_resp.json()["status"] == "queued"
 
@@ -127,7 +154,14 @@ def test_automation_script_approval_dispatch_execution_cancel_and_isolation(
     assert p2.status_code == 200
     assert len(p2.json()) == 1
     run_id = p2.json()[0]["run_id"]
-    assert p2.json()[0]["sha256_hash"] == s_resp.json()["sha256_hash"]
+    signed = base64.b64decode(p2.json()[0]["signed_payload"])
+    public_key = job_signing.public_key_b64()
+    assert public_key is not None
+    Ed25519PublicKey.from_public_bytes(base64.b64decode(public_key)).verify(
+        base64.b64decode(p2.json()[0]["signature"]), signed
+    )
+    assert json.loads(signed)["sha256_hash"] == s_resp.json()["sha256_hash"]
+    assert json.loads(signed)["device_id"] == dev_id
 
     # 7. Agent reports execution result -> job transitions to completed
     res_body = json.dumps({"status": "succeeded", "exit_code": 0, "stdout": "Spooler restarted", "stderr": ""}).encode("utf-8")

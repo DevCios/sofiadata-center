@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
+from typing import Any, cast
 
 from sqlalchemy import update
+from sqlalchemy.engine import CursorResult
 
 from rmm_core.celery_app import celery_app
 from rmm_core.modules.automation.models import AutomationJob
@@ -29,7 +31,7 @@ def promote_due_scheduled_jobs() -> int:
             )
             .values(status="queued")
         )
-        promoted = int(result.rowcount or 0)
+        promoted = int(cast("CursorResult[Any]", result).rowcount or 0)
         db.commit()
     if promoted > 0:
         logger.info("Promoted %d due scheduled automation jobs to queued.", promoted)

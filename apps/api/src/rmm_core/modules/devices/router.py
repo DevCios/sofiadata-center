@@ -26,6 +26,7 @@ from rmm_core.modules.devices.schemas import (
 )
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.sites.models import Site
+from rmm_core.shared import job_signing
 from rmm_core.shared.db import get_db
 from rmm_core.shared.errors import (
     AuthenticationError,
@@ -478,6 +479,7 @@ def agent_enroll(
         tenant_id=tenant_id,
         heartbeat_interval_seconds=HEARTBEAT_INTERVAL_SECONDS,
         key_fingerprint=fingerprint,
+        job_signing_public_key=job_signing.public_key_b64(),
     )
     db.commit()
     return response

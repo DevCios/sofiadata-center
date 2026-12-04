@@ -29,6 +29,8 @@ type State struct {
 	KeyFingerprint   string `json:"key_fingerprint"`
 	HeartbeatSeconds int    `json:"heartbeat_interval_seconds"`
 	EnrolledAtUTC    string `json:"enrolled_at_utc"`
+	// JobSigningKeyB64 is the Core public key pinned at enrollment (ADR-0007).
+	JobSigningKeyB64 string `json:"job_signing_public_key,omitempty"`
 }
 
 // GenerateKeypair creates a fresh Ed25519 keypair and returns base64-encoded

@@ -1010,18 +1010,9 @@ export default function ConsoleHomePage() {
                                 <td className="py-2.5">
                                   <div className="flex flex-wrap gap-2">
                                     {s.status === "awaiting_consent" && (
-                                      <Button
-                                        variant="secondary"
-                                        onClick={() =>
-                                          remoteSessionActionMutation.mutate({
-                                            id: s.id,
-                                            action: "consent",
-                                            body: { approved: true },
-                                          })
-                                        }
-                                      >
-                                        Aprobar
-                                      </Button>
+                                      <span className="self-center text-xs text-slate-500">
+                                        Esperando al usuario del equipo
+                                      </span>
                                     )}
                                     {s.status === "active" && s.launch_url && (
                                       <a
@@ -1215,7 +1206,9 @@ export default function ConsoleHomePage() {
                               </td>
                               <td className="py-2.5">
                                 <div className="flex gap-2">
-                                  {j.status === "awaiting_approval" && hasPermission("automation:approve") && (
+                                  {j.status === "awaiting_approval" &&
+                                    hasPermission("automation:approve") &&
+                                    j.created_by_user_id !== user?.id && (
                                     <Button
                                       onClick={() => jobActionMutation.mutate({ id: j.id, action: "approve" })}
                                     >

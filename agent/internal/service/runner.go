@@ -3,17 +3,21 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
 	"runtime"
 	"time"
 
 	"rmm/endpoint-agent/internal/client"
+	"rmm/endpoint-agent/internal/consent"
 	"rmm/endpoint-agent/internal/executor"
 	"rmm/endpoint-agent/internal/identity"
 	"rmm/endpoint-agent/internal/supervisor"
 	"rmm/endpoint-agent/internal/telemetry"
 )
+
+const consentTimeoutSeconds = 60
 
 // Runner executes the periodic heartbeat and component supervision loop.
 type Runner struct {
@@ -52,19 +56,55 @@ func (r *Runner) SendOnce(ctx context.Context) (*client.HeartbeatResponse, error
 	if metErr := r.Client.SendMetrics(ctx, r.State, telemetry.CollectMetrics(ctx)); metErr != nil {
 		log.Printf("WARN: metrics report failed: %v", metErr)
 	}
-	// Poll & execute authorized automation jobs
-	if jobs, pollErr := r.Client.PollJobs(ctx, r.State); pollErr != nil {
-		log.Printf("WARN: job poll failed: %v", pollErr)
-	} else {
-		for _, job := range jobs {
+	r.runPendingJobs(ctx)
+	r.askPendingConsents(ctx)
+	return resp, nil
+}
+
+// runPendingJobs executes only jobs whose signature verifies against the pinned key.
+func (r *Runner) runPendingJobs(ctx context.Context) {
+	jobs, err := r.Client.PollJobs(ctx, r.State)
+	if err != nil {
+		log.Printf("WARN: job poll failed: %v", err)
+		return
+	}
+	for _, envelope := range jobs {
+		var res executor.Result
+		job, verifyErr := executor.VerifySignedJob(r.State.JobSigningKeyB64, r.State.DeviceID, envelope, time.Now())
+		if verifyErr != nil {
+			log.Printf("ERROR: refusing job run_id=%s: %v", envelope.RunID, verifyErr)
+			res = executor.Result{Status: "failed", ExitCode: -1, Stderr: verifyErr.Error()}
+		} else {
 			log.Printf("INFO: executing authorized job run_id=%s script=%s", job.RunID, job.ScriptName)
-			res := executor.Execute(ctx, job)
-			if repErr := r.Client.ReportJobResult(ctx, r.State, job.RunID, res); repErr != nil {
-				log.Printf("WARN: failed reporting job result run_id=%s: %v", job.RunID, repErr)
-			}
+			res = executor.Execute(ctx, job)
+		}
+		if repErr := r.Client.ReportJobResult(ctx, r.State, envelope.RunID, res); repErr != nil {
+			log.Printf("WARN: failed reporting job result run_id=%s: %v", envelope.RunID, repErr)
 		}
 	}
-	return resp, nil
+}
+
+// askPendingConsents prompts the local user for each waiting remote session.
+func (r *Runner) askPendingConsents(ctx context.Context) {
+	pending, err := r.Client.PollConsentRequests(ctx, r.State)
+	if err != nil {
+		log.Printf("WARN: consent poll failed: %v", err)
+		return
+	}
+	if len(pending) == 0 {
+		return
+	}
+	// One prompt per cycle keeps the heartbeat inside the offline threshold.
+	req := pending[0]
+	message := fmt.Sprintf("Un técnico solicita acceso remoto (%s).\nMotivo: %s\n\n¿Permitir?", req.Mode, req.Reason)
+	approved, err := consent.Ask(message, consentTimeoutSeconds)
+	if err != nil {
+		log.Printf("WARN: could not ask for consent session_id=%s: %v", req.SessionID, err)
+		return
+	}
+	if err := r.Client.SendConsent(ctx, r.State, req.SessionID, approved); err != nil {
+		log.Printf("WARN: failed sending consent session_id=%s: %v", req.SessionID, err)
+	}
 }
 
 // RunLoop runs until ctx is canceled or device identity is revoked.

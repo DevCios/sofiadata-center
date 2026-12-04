@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import base64
 import os
 from collections.abc import Generator
 
+import pyotp
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
@@ -76,6 +78,39 @@ def client(db_engine: Engine, db_session: Session) -> Generator[TestClient, None
 
 
 @pytest.fixture()
+def login(client: TestClient):  # type: ignore[no-untyped-def]
+    """Return auth headers, completing TOTP enrolment/challenge when MFA is required."""
+    secrets_by_email: dict[str, str] = {}
+
+    def _login(email: str, password: str) -> dict[str, str]:
+        resp = client.post("/api/v1/auth/login", json={"email": email, "password": password})
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        if data["mfa_required_challenge"]:
+            code = pyotp.TOTP(secrets_by_email[email]).now()
+            resp = client.post(
+                "/api/v1/auth/mfa/verify",
+                json={"mfa_challenge_token": data["mfa_challenge_token"], "code": code},
+            )
+            assert resp.status_code == 200, resp.text
+            data = resp.json()
+        headers = {"Authorization": f"Bearer {data['access_token']}"}
+        if data["mfa_setup_required"]:
+            setup = client.post("/api/v1/auth/mfa/setup", headers=headers)
+            assert setup.status_code == 200, setup.text
+            secrets_by_email[email] = setup.json()["secret"]
+            confirm = client.post(
+                "/api/v1/auth/mfa/confirm",
+                headers=headers,
+                json={"code": pyotp.TOTP(secrets_by_email[email]).now()},
+            )
+            assert confirm.status_code == 200, confirm.text
+        return headers
+
+    return _login
+
+
+@pytest.fixture()
 def superadmin_credentials(db_session: Session) -> dict[str, str]:
     from rmm_core.modules.roles.models import Role
     from sqlalchemy import select
@@ -96,3 +131,6 @@ def superadmin_credentials(db_session: Session) -> dict[str, str]:
     )
     db_session.commit()
     return {"email": admin.email, "password": password}
+
+
+os.environ["JOB_SIGNING_PRIVATE_KEY"] = base64.b64encode(os.urandom(32)).decode("ascii")

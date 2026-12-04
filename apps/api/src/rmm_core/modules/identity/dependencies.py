@@ -26,6 +26,11 @@ from rmm_core.shared.security import PLATFORM_ROLES, SecurityContext, decode_tok
 
 _bearer = HTTPBearer(auto_error=False)
 
+# Only routes reachable by a user who still has to enrol mandatory MFA (ADR-0007).
+_MFA_ENROLLMENT_PATHS = frozenset(
+    f"/api/v1/auth/{name}" for name in ("mfa/setup", "mfa/confirm", "me", "logout", "logout-all")
+)
+
 
 def _ensure_utc(dt: datetime) -> datetime:
     return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
@@ -131,6 +136,16 @@ def get_security_context(
                 "Debe especificar el header X-Tenant-ID al pertenecer a múltiples empresas.",
                 code="TENANT_CONTEXT_REQUIRED",
             )
+
+    if (
+        (user.mfa_required or selected.role.requires_mfa)
+        and not user.is_mfa_enabled
+        and request.url.path not in _MFA_ENROLLMENT_PATHS
+    ):
+        raise AuthorizationError(
+            "Debe configurar MFA antes de continuar.",
+            code="MFA_SETUP_REQUIRED",
+        )
 
     perms = frozenset(p.code for p in selected.role.permissions)
     allowed_sites = (

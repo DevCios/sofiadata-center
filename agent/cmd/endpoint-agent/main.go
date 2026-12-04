@@ -17,7 +17,7 @@ import (
 	"rmm/endpoint-agent/internal/service"
 )
 
-const agentVersion = "0.2.0"
+const agentVersion = "0.3.0"
 
 func defaultStateDir() string {
 	if runtime.GOOS == "windows" {
@@ -37,6 +37,7 @@ func main() {
 		hostnameArg = flag.String("hostname", "", "Override detected hostname")
 		once        = flag.Bool("once", false, "Send a single signed heartbeat and exit")
 		showVersion = flag.Bool("version", false, "Print agent version and exit")
+		insecure    = flag.Bool("allow-insecure-http", false, "Allow plaintext HTTP to a non-loopback API (lab use only)")
 	)
 	flag.Parse()
 
@@ -50,6 +51,10 @@ func main() {
 	}
 	if *apiURL == "" {
 		log.Fatal("missing --api-url or RMM_API_URL")
+	}
+
+	if err := client.ValidateBaseURL(*apiURL, *insecure); err != nil {
+		log.Fatal(err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -93,6 +98,7 @@ func main() {
 			KeyFingerprint:   fp,
 			HeartbeatSeconds: resp.HeartbeatSeconds,
 			EnrolledAtUTC:    time.Now().UTC().Format(time.RFC3339),
+			JobSigningKeyB64: resp.JobSigningKey,
 		}
 		if err := identity.Save(*stateDir, st); err != nil {
 			log.Fatalf("failed to persist device identity: %v", err)

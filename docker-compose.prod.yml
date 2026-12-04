@@ -51,6 +51,11 @@ services:
           cpus: "0.75"
 
   nginx:
+    ports:
+      - "443:8443"
+    volumes:
+      - ./infrastructure/nginx/nginx.prod.conf:/etc/nginx/nginx.conf:ro
+      - ${TLS_CERT_DIR:?TLS_CERT_DIR must be set}:/etc/nginx/certs:ro
     deploy:
       resources:
         limits:

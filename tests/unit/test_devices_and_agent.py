@@ -8,7 +8,6 @@ import uuid
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
-
 from rmm_core.modules.devices.crypto import build_canonical_signing_payload
 
 
@@ -45,20 +44,12 @@ def _sign_headers(
     }
 
 
-def _login(client: TestClient, email: str, password: str) -> str:
-    resp = client.post("/api/v1/auth/login", json={"email": email, "password": password})
-    assert resp.status_code == 200, resp.text
-    token = resp.json()["access_token"]
-    assert token
-    return str(token)
-
-
 def test_agent_enrollment_heartbeat_replay_and_revocation(
     client: TestClient,
     superadmin_credentials: dict[str, str],
+    login,  # type: ignore[no-untyped-def]
 ) -> None:
-    admin_token = _login(client, superadmin_credentials["email"], superadmin_credentials["password"])
-    auth_headers = {"Authorization": f"Bearer {admin_token}"}
+    auth_headers = login(superadmin_credentials["email"], superadmin_credentials["password"])
 
     # 1. Create Tenant A & Tenant B
     t_a = client.post(

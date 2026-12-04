@@ -61,6 +61,7 @@ class Settings(BaseSettings):
         default="",
         alias="MFA_ENCRYPTION_KEY",
     )
+    job_signing_private_key: str = Field(default="", alias="JOB_SIGNING_PRIVATE_KEY")
     cookie_secure: bool = Field(default=False, alias="COOKIE_SECURE")
 
     # Login brute-force protection

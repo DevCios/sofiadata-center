@@ -6,6 +6,13 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Security — 2026-12-04 (ADR-0007)
+- MFA obligatorio exigido en el backend; enrolamiento TOTP en la pantalla de acceso.
+- Aprobación obligatoria para creadores sin `automation:approve`; prohibida la autoaprobación.
+- El consentimiento remoto solo lo otorga el agente del equipo.
+- Jobs firmados con Ed25519, HTTPS obligatorio en el agente (0.3.0) y NGINX TLS en producción.
+- **Cambios incompatibles:** reenrolar agentes; configurar `JOB_SIGNING_PRIVATE_KEY` y `TLS_CERT_DIR`.
+
 ### Added — Etapa 5 (Automation Engine — PowerShell 7, Policy & Approval Engine) — 2026-12-03
 - Creada migración Alembic `0005_stage5_automation_rls` con tablas `automation_scripts`, `automation_jobs` y `automation_job_runs`, FK compuesta `(device_id, tenant_id)` y políticas PostgreSQL RLS fail-closed para `rmm_app`.
 - Implementado módulo `rmm_core/modules/automation/` con permisos RBAC (`automation:read`, `automation:write`, `automation:approve`), Script Library con SHA-256, validación de parámetros por esquema, Job Dispatcher individual/masivo con `max_concurrency`, tareas programadas (`promote_due_scheduled_jobs` en Celery Beat), Policy & Approval Engine (`awaiting_approval` obligatorio para riesgo `high`/`critical` o > 5 equipos), cancelación, auditoría y protocolo Ed25519 para agentes (`/api/v1/agent/jobs/poll` y `/result`).

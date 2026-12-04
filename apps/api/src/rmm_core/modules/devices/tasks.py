@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta, timezone
+from typing import Any, cast
 
 from sqlalchemy import update
+from sqlalchemy.engine import CursorResult
 
 from rmm_core.celery_app import celery_app
 from rmm_core.modules.devices.models import Device
@@ -31,7 +33,7 @@ def mark_stale_devices_offline() -> int:
             )
             .values(status="offline")
         )
-        updated = int(result.rowcount or 0)
+        updated = int(cast("CursorResult[Any]", result).rowcount or 0)
         db.commit()
     if updated > 0:
         logger.info("Marked %d stale devices as offline.", updated)

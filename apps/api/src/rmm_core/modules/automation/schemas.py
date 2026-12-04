@@ -83,13 +83,8 @@ class JobOut(BaseModel):
 
 class AgentPolledJobOut(BaseModel):
     run_id: uuid.UUID
-    job_id: uuid.UUID
-    script_name: str
-    shell: str
-    body: str
-    sha256_hash: str
-    parameters: dict[str, Any]
-    timeout_seconds: int
+    signed_payload: str
+    signature: str
 
 
 class AgentJobResultRequest(BaseModel):

@@ -8,7 +8,6 @@ import uuid
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
-
 from rmm_core.modules.devices.crypto import build_canonical_signing_payload
 
 
@@ -47,16 +46,9 @@ def _sign_headers(
 def test_inventory_zabbix_metrics_alerts_and_tenant_isolation(
     client: TestClient,
     superadmin_credentials: dict[str, str],
+    login,  # type: ignore[no-untyped-def]
 ) -> None:
-    login = client.post(
-        "/api/v1/auth/login",
-        json={
-            "email": superadmin_credentials["email"],
-            "password": superadmin_credentials["password"],
-        },
-    )
-    assert login.status_code == 200
-    auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    auth = login(superadmin_credentials["email"], superadmin_credentials["password"])
 
     # Create Tenant A and Tenant B
     t_a = client.post("/api/v1/tenants", headers=auth, json={"slug": "mon-tenant-a", "name": "Mon A"}).json()["id"]

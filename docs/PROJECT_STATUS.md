@@ -45,3 +45,13 @@ Todos los bloqueos previos para cerrar la Etapa 1 fueron ejecutados y verificado
 3. [x] Playwright E2E `tests/e2e/stage1-console.spec.ts` → **1/1 PASSED** contra `http://localhost:8080` (login Superadmin, creación de empresa y verificación en auditoría).
 
 > **Próximo paso:** Esperar autorización explícita del usuario para iniciar **Etapa 2 (Endpoint Agent en Go)**.
+
+---
+
+## Correcciones de seguridad — 2026-12-04 (ADR-0007)
+
+Etapa 5 permanece `IN_REVIEW`.
+
+- Verificado: `pytest tests/unit` 10/10; consola `tsc --noEmit` y `next build`; `go test ./...`; `go vet` y build `windows/amd64`; `nginx -t` (dev y prod); `ruff`, `mypy`, `bandit -ll`; RLS live 5/5 (PostgreSQL 16).
+- No verificado: Playwright E2E, `go test -race`, diálogo de consentimiento en Windows real.
+- Pendiente: restricción por sucursal incompleta, `X-Forwarded-For` falsificable, resultados de job sobrescribibles, usuarios multiempresa y `JWT_SECRET_KEY` por defecto.

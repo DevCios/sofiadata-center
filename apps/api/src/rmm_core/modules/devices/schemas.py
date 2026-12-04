@@ -58,6 +58,7 @@ class AgentEnrollResponse(BaseModel):
     tenant_id: uuid.UUID
     heartbeat_interval_seconds: int = 30
     key_fingerprint: str
+    job_signing_public_key: str | None = None
 
 
 class AgentHeartbeatRequest(BaseModel):

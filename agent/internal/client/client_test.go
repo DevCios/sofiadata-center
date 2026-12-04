@@ -92,3 +92,19 @@ func TestEnrollAndSignedHeartbeat(t *testing.T) {
 		t.Fatalf("unexpected heartbeat status: %s", hbResp.Status)
 	}
 }
+
+func TestValidateBaseURL(t *testing.T) {
+	for _, ok := range []string{"https://rmm.example.com", "http://localhost:8080", "http://127.0.0.1:8080"} {
+		if err := ValidateBaseURL(ok, false); err != nil {
+			t.Errorf("%s should be accepted: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"http://rmm.example.com", "http://10.0.0.5", "ftp://localhost", "rmm.example.com"} {
+		if ValidateBaseURL(bad, false) == nil {
+			t.Errorf("%s should be rejected", bad)
+		}
+	}
+	if err := ValidateBaseURL("http://nginx:8080", true); err != nil {
+		t.Errorf("explicit opt-in should allow http: %v", err)
+	}
+}

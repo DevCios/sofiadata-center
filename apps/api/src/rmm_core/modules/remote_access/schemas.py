@@ -36,6 +36,12 @@ class RemoteSessionConsentRequest(BaseModel):
     approved: bool
 
 
+class RemoteConsentPromptOut(BaseModel):
+    session_id: uuid.UUID
+    mode: str
+    reason: str
+
+
 class RemoteSessionOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

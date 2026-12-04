@@ -2,33 +2,43 @@ from __future__ import annotations
 
 import base64
 import os
+import time
+import uuid
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
+from rmm_core.modules.devices.crypto import build_canonical_signing_payload
 
 
-def _gen_pubkey() -> str:
+def _gen_keypair() -> tuple[Ed25519PrivateKey, str]:
     priv = Ed25519PrivateKey.generate()
-    return base64.b64encode(priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)).decode("ascii")
+    pub = priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    return priv, base64.b64encode(pub).decode("ascii")
+
+
+def _sign(priv: Ed25519PrivateKey, device_id: str, path: str, body: bytes) -> dict[str, str]:
+    ts = str(int(time.time()))
+    nonce = uuid.uuid4().hex
+    payload = build_canonical_signing_payload(method="POST", path=path, timestamp=ts, nonce=nonce, body=body)
+    return {
+        "Content-Type": "application/json",
+        "X-Device-ID": device_id,
+        "X-Timestamp": ts,
+        "X-Nonce": nonce,
+        "X-Signature": base64.b64encode(priv.sign(payload)).decode("ascii"),
+    }
 
 
 def test_remote_access_policies_consent_unattended_revocation_and_isolation(
     client: TestClient,
     superadmin_credentials: dict[str, str],
+    login,  # type: ignore[no-untyped-def]
 ) -> None:
     os.environ["MESHCENTRAL_BASE_URL"] = "https://remote.example.com"
     os.environ["MESHCENTRAL_SIGNING_KEY"] = "test-meshcentral-hmac-signing-key"
     try:
-        login = client.post(
-            "/api/v1/auth/login",
-            json={
-                "email": superadmin_credentials["email"],
-                "password": superadmin_credentials["password"],
-            },
-        )
-        assert login.status_code == 200
-        auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
+        auth = login(superadmin_credentials["email"], superadmin_credentials["password"])
 
         t_a = client.post("/api/v1/tenants", headers=auth, json={"slug": "rem-a", "name": "Rem A"}).json()["id"]
         t_b = client.post("/api/v1/tenants", headers=auth, json={"slug": "rem-b", "name": "Rem B"}).json()["id"]
@@ -39,13 +49,14 @@ def test_remote_access_policies_consent_unattended_revocation_and_isolation(
             headers={**auth, "X-Tenant-ID": t_a},
             json={"name": "Remote Token", "max_uses": 1},
         ).json()["raw_token"]
+        priv, pub_b64 = _gen_keypair()
         dev_id = client.post(
             "/api/v1/agent/enroll",
             json={
                 "enrollment_token": tok,
                 "hostname": "WIN-REM-01",
                 "os_family": "windows",
-                "public_key_ed25519": _gen_pubkey(),
+                "public_key_ed25519": pub_b64,
             },
         ).json()["device_id"]
 
@@ -79,12 +90,23 @@ def test_remote_access_policies_consent_unattended_revocation_and_isolation(
         s1_id = s1.json()["id"]
 
         # 3. Approving consent activates session and returns signed MeshCentral launch_url
-        approved = client.post(
+        self_consent = client.post(
             f"/api/v1/remote-access/sessions/{s1_id}/consent",
             headers={**auth, "X-Tenant-ID": t_a},
             json={"approved": True},
         )
-        assert approved.status_code == 200
+        assert self_consent.status_code == 403
+        assert self_consent.json()["error"]["code"] == "CONSENT_REQUIRES_ENDPOINT_USER"
+
+        poll_path = "/api/v1/agent/remote-sessions/poll"
+        prompts = client.post(poll_path, content=b"{}", headers=_sign(priv, dev_id, poll_path, b"{}"))
+        assert prompts.status_code == 200, prompts.text
+        assert [p["session_id"] for p in prompts.json()] == [s1_id]
+
+        consent_path = f"/api/v1/agent/remote-sessions/{s1_id}/consent"
+        body = b'{"approved": true}'
+        approved = client.post(consent_path, content=body, headers=_sign(priv, dev_id, consent_path, body))
+        assert approved.status_code == 200, approved.text
         assert approved.json()["status"] == "active"
         assert approved.json()["launch_url"].startswith("https://remote.example.com/?")
 

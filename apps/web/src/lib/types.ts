@@ -242,6 +242,7 @@ export interface AutomationJobItem {
   name: string;
   status: string;
   requires_approval: boolean;
+  created_by_user_id: string;
   max_concurrency: number;
   timeout_seconds: number;
   created_at: string;

@@ -103,3 +103,20 @@ def test_logout_revokes_access_token_immediately(
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
     assert client.post("/api/v1/auth/logout", headers=headers).status_code == 204
     assert client.get("/api/v1/auth/me", headers=headers).status_code == 401
+
+
+def test_mandatory_mfa_blocks_api_until_enrolled(
+    client: TestClient,
+    superadmin_credentials: dict[str, str],
+) -> None:
+    access = client.post("/api/v1/auth/login", json=superadmin_credentials).json()["access_token"]
+    headers = {"Authorization": f"Bearer {access}"}
+
+    blocked = client.get("/api/v1/tenants", headers=headers)
+    assert blocked.status_code == 403
+    assert blocked.json()["error"]["code"] == "MFA_SETUP_REQUIRED"
+    assert client.get("/api/v1/auth/me", headers=headers).status_code == 200
+
+    secret = client.post("/api/v1/auth/mfa/setup", headers=headers).json()["secret"]
+    client.post("/api/v1/auth/mfa/confirm", headers=headers, json={"code": pyotp.TOTP(secret).now()})
+    assert client.get("/api/v1/tenants", headers=headers).status_code == 200

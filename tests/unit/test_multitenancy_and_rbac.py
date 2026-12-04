@@ -3,21 +3,12 @@ from __future__ import annotations
 from fastapi.testclient import TestClient
 
 
-def _login_headers(client: TestClient, email: str, password: str, tenant_id: str | None = None) -> dict[str, str]:
-    resp = client.post("/api/v1/auth/login", json={"email": email, "password": password})
-    assert resp.status_code == 200, resp.text
-    headers = {"Authorization": f"Bearer {resp.json()['access_token']}"}
-    if tenant_id:
-        headers["X-Tenant-ID"] = tenant_id
-    return headers
-
-
 def test_multitenant_isolation_and_rbac_enforcement(
     client: TestClient,
     superadmin_credentials: dict[str, str],
+    login,  # type: ignore[no-untyped-def]
 ) -> None:
-    sa_headers = _login_headers(
-        client,
+    sa_headers = login(
         superadmin_credentials["email"],
         superadmin_credentials["password"],
     )
@@ -79,9 +70,9 @@ def test_multitenant_isolation_and_rbac_enforcement(
     )
     assert admin_b_resp.status_code == 201
 
-    admin_a_headers = _login_headers(client, "admin@acme.example.com", "AcmeAdminPassword!2026")
-    viewer_a_headers = _login_headers(client, "viewer@acme.example.com", "AcmeViewerPassword!2026")
-    admin_b_headers = _login_headers(client, "admin@globex.example.com", "GlobexAdminPassword!2026")
+    admin_a_headers = login("admin@acme.example.com", "AcmeAdminPassword!2026")
+    viewer_a_headers = login("viewer@acme.example.com", "AcmeViewerPassword!2026")
+    admin_b_headers = login("admin@globex.example.com", "GlobexAdminPassword!2026")
 
     # 3. Admin A creates Site + Department in Tenant A; Admin B creates Site in Tenant B
     site_a = client.post(

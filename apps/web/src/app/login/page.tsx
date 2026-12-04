@@ -10,6 +10,7 @@ import { apiRequest, ApiClientError } from "@/lib/api-client";
 import { useAppContext } from "@/lib/providers";
 import type { TokenResponse } from "@/lib/types";
 import { Button, Input } from "@/components/ui/primitives";
+import { MfaSetupForm } from "@/components/auth/mfa-setup-form";
 
 const loginSchema = z.object({
   email: z.string().email("Ingrese un correo electrónico válido."),
@@ -25,6 +26,7 @@ export default function LoginPage() {
   const [mfaChallengeToken, setMfaChallengeToken] = useState<string | null>(null);
   const [mfaCode, setMfaCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [enrollment, setEnrollment] = useState<TokenResponse | null>(null);
 
   const {
     register,
@@ -44,6 +46,10 @@ export default function LoginPage() {
       });
       if (resp.mfa_required_challenge && resp.mfa_challenge_token) {
         setMfaChallengeToken(resp.mfa_challenge_token);
+        return;
+      }
+      if (resp.mfa_setup_required) {
+        setEnrollment(resp);
         return;
       }
       if (resp.access_token && resp.user) {
@@ -78,6 +84,12 @@ export default function LoginPage() {
     }
   };
 
+  const completeEnrollment = () => {
+    if (!enrollment?.access_token || !enrollment.user) return;
+    setSession(enrollment.access_token, { ...enrollment.user, is_mfa_enabled: true });
+    router.push("/");
+  };
+
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-950 px-4">
       <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-white p-8 shadow-2xl">
@@ -100,7 +112,13 @@ export default function LoginPage() {
           </div>
         )}
 
-        {!mfaChallengeToken ? (
+        {enrollment?.access_token ? (
+          <MfaSetupForm
+            token={enrollment.access_token}
+            tenantId={enrollment.user?.memberships.find((m) => m.tenant_id)?.tenant_id ?? null}
+            onCompleted={completeEnrollment}
+          />
+        ) : !mfaChallengeToken ? (
           <form onSubmit={handleSubmit(onSubmitLogin)} className="space-y-4">
             <div>
               <label htmlFor="email" className="mb-1 block text-xs font-medium text-slate-700">

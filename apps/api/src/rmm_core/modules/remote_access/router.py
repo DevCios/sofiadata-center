@@ -3,7 +3,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Header, Query, Request, status
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
@@ -11,10 +11,12 @@ from rmm_core.modules.audit.service import record_audit
 from rmm_core.modules.devices.models import Device
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.integrations.meshcentral_adapter import MeshCentralAdapter
+from rmm_core.modules.monitoring.router import _authenticate_agent_request
 from rmm_core.modules.remote_access.models import RemoteAccessPolicy, RemoteSession
 from rmm_core.modules.remote_access.schemas import (
     RemoteAccessPolicyOut,
     RemoteAccessPolicyUpdate,
+    RemoteConsentPromptOut,
     RemoteSessionConsentRequest,
     RemoteSessionCreate,
     RemoteSessionOut,
@@ -25,6 +27,7 @@ from rmm_core.shared.pagination import PageParams, PaginatedResponse, build_pagi
 from rmm_core.shared.security import SecurityContext
 
 router = APIRouter(prefix="/remote-access", tags=["Remote Access (MeshCentral)"])
+agent_router = APIRouter(prefix="/agent/remote-sessions", tags=["Remote Access (Agent)"])
 
 
 def _client_ip(request: Request) -> str | None:
@@ -250,30 +253,27 @@ def respond_session_consent(
     if session.status != "awaiting_consent":
         raise DomainError("La sesión no está esperando consentimiento.", code="INVALID_SESSION_STATE")
 
-    now = datetime.now(timezone.utc)
-    expires_at = (
-        session.expires_at
-        if session.expires_at.tzinfo is not None
-        else session.expires_at.replace(tzinfo=timezone.utc)
-    )
+    # The console can only withdraw a request. Granting consent belongs to the
+    # person at the endpoint and arrives signed by its agent (ADR-0007).
     if payload.approved:
-        session.status = "active"
-        session.consent_granted_at = now
-        session.started_at = now
-        adapter = MeshCentralAdapter()
-        launch = adapter.create_session_launch(
-            session_id=str(session.id),
-            tenant_id=str(tenant_id),
-            device_id=str(session.device_id),
-            technician_id=str(session.technician_user_id),
-            mode=session.mode,
-            ttl_seconds=max(60, int((expires_at - now).total_seconds())),
+        record_audit(
+            db,
+            action="remote.consent_forbidden_from_console",
+            resource_type="remote_session",
+            resource_id=session.id,
+            tenant_id=tenant_id,
+            actor_id=ctx.user_id,
+            outcome="denied",
+            ip_address=_client_ip(request),
         )
-        session.launch_url = launch.launch_url
-        session.provider_configured = launch.provider_configured
-    else:
-        session.status = "denied"
-        session.ended_at = now
+        db.commit()
+        raise AuthorizationError(
+            "Solo el usuario del equipo remoto puede otorgar el consentimiento.",
+            code="CONSENT_REQUIRES_ENDPOINT_USER",
+        )
+
+    session.status = "denied"
+    session.ended_at = datetime.now(timezone.utc)
 
     record_audit(
         db,
@@ -282,9 +282,9 @@ def respond_session_consent(
         resource_id=session.id,
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
-        outcome="success" if payload.approved else "denied",
+        outcome="denied",
         ip_address=_client_ip(request),
-        metadata={"approved": payload.approved},
+        metadata={"approved": False},
     )
     db.flush()
     db.refresh(session)
@@ -360,6 +360,117 @@ def revoke_remote_session(
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
         ip_address=_client_ip(request),
+    )
+    db.flush()
+    db.refresh(session)
+    result = RemoteSessionOut.model_validate(session)
+    db.commit()
+    return result
+
+
+# =============================================================================
+# Agent Consent Endpoints (Ed25519 + Anti-Replay) — endpoint user decides
+# =============================================================================
+
+
+def _is_expired(session: RemoteSession, now: datetime) -> bool:
+    expires_at = session.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    return expires_at <= now
+
+
+@agent_router.post("/poll", response_model=list[RemoteConsentPromptOut])
+async def poll_consent_requests(
+    request: Request,
+    x_device_id: str | None = Header(default=None, alias="X-Device-ID"),
+    x_timestamp: str | None = Header(default=None, alias="X-Timestamp"),
+    x_nonce: str | None = Header(default=None, alias="X-Nonce"),
+    x_signature: str | None = Header(default=None, alias="X-Signature"),
+    db: Session = Depends(get_db),
+) -> list[RemoteConsentPromptOut]:
+    device, _, now = await _authenticate_agent_request(
+        request, db, x_device_id, x_timestamp, x_nonce, x_signature
+    )
+    sessions = db.execute(
+        select(RemoteSession)
+        .where(
+            RemoteSession.tenant_id == device.tenant_id,
+            RemoteSession.device_id == device.id,
+            RemoteSession.status == "awaiting_consent",
+        )
+        .order_by(RemoteSession.created_at.asc())
+        .limit(5)
+    ).scalars()
+    return [
+        RemoteConsentPromptOut(session_id=s.id, mode=s.mode, reason=s.reason)
+        for s in sessions
+        if not _is_expired(s, now)
+    ]
+
+
+@agent_router.post("/{session_id}/consent", response_model=RemoteSessionOut)
+async def report_endpoint_consent(
+    session_id: uuid.UUID,
+    request: Request,
+    x_device_id: str | None = Header(default=None, alias="X-Device-ID"),
+    x_timestamp: str | None = Header(default=None, alias="X-Timestamp"),
+    x_nonce: str | None = Header(default=None, alias="X-Nonce"),
+    x_signature: str | None = Header(default=None, alias="X-Signature"),
+    db: Session = Depends(get_db),
+) -> RemoteSessionOut:
+    device, raw_body, now = await _authenticate_agent_request(
+        request, db, x_device_id, x_timestamp, x_nonce, x_signature
+    )
+    try:
+        payload = RemoteSessionConsentRequest.model_validate_json(raw_body)
+    except ValueError as exc:
+        raise DomainError("Payload de consentimiento inválido.", code="INVALID_CONSENT") from exc
+
+    session = db.execute(
+        select(RemoteSession).where(
+            RemoteSession.id == session_id,
+            RemoteSession.tenant_id == device.tenant_id,
+            RemoteSession.device_id == device.id,
+        )
+    ).scalar_one_or_none()
+    if session is None:
+        raise NotFoundError("Sesión remota no encontrada.", code="REMOTE_SESSION_NOT_FOUND")
+    if session.status != "awaiting_consent" or _is_expired(session, now):
+        raise DomainError("La sesión no está esperando consentimiento.", code="INVALID_SESSION_STATE")
+
+    if payload.approved:
+        expires_at = session.expires_at
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+        launch = MeshCentralAdapter().create_session_launch(
+            session_id=str(session.id),
+            tenant_id=str(device.tenant_id),
+            device_id=str(device.id),
+            technician_id=str(session.technician_user_id),
+            mode=session.mode,
+            ttl_seconds=max(60, int((expires_at - now).total_seconds())),
+        )
+        session.status = "active"
+        session.consent_granted_at = now
+        session.started_at = now
+        session.launch_url = launch.launch_url
+        session.provider_configured = launch.provider_configured
+    else:
+        session.status = "denied"
+        session.ended_at = now
+
+    record_audit(
+        db,
+        action="remote.consent_responded",
+        resource_type="remote_session",
+        resource_id=session.id,
+        tenant_id=device.tenant_id,
+        actor_type="agent",
+        actor_id=device.id,
+        outcome="success" if payload.approved else "denied",
+        ip_address=_client_ip(request),
+        metadata={"approved": payload.approved},
     )
     db.flush()
     db.refresh(session)
