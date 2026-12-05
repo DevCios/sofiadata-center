@@ -33,7 +33,7 @@ Conforme a la regla de honestidad operativa de `sofia-data-engineering`, las sig
 - **Zabbix Agent 2 / Monitoring Bridge:** implementado en Etapa 3.
 - **MeshCentral / MeshAgent / Remote Access Bridge:** **parcial** (Etapa 4). Existen el plano de control (sesiones, políticas, consentimiento, auditoría) y el adaptador, pero no hay sesión remota real: ver `S4-001`.
 - **PowerShell 7 Execution Runner:** implementado en Etapa 5.
-- **WinGet / Windows Update Orchestration:** WinGet implementado en S6.2 (sin probar en Windows real); Windows Update `PENDIENTE` (S6.3).
+- **WinGet / Windows Update Orchestration:** implementados en S6.2 y S6.3, sin probar en un Windows real.
 - **Ansible & SNMP Network Monitoring:** `PENDIENTE` (Etapa 7).
 - **Wazuh & Microsoft Defender (SOFIA DATA SECURITY):** `PENDIENTE` (Etapa 8; explícitamente excluido del MVP RMM).
 - **Certificado de Code Signing (Windows EV/OV) para MSI y binario Go:** `PENDIENTE` de provisión comercial antes de producción/piloto en Etapa 2.
@@ -60,3 +60,5 @@ Conforme a la regla de honestidad operativa de `sofia-data-engineering`, las sig
 | `DEP-001` | **Media** | Las dependencias Python solo tienen rangos, sin archivo de bloqueo: cada build puede instalar versiones nuevas (así llegó `opentelemetry-api` 1.46 y rompió la API). | Generar un lockfile o archivo de restricciones (`pip-tools`/`uv`) y usarlo en Docker y CI. |
 | `S4-001` | **Alta** | Acceso remoto sin conexión real (detectado 2026-12-04 al probar en Windows): MeshCentral solo arranca con el perfil `remote` y no está publicado tras NGINX; `MESHCENTRAL_BASE_URL` vacío (no se genera enlace); no se instala MeshAgent en los equipos; el enlace usa el UUID del dispositivo en vez del `nodeid` de MeshCentral y una firma HMAC propia que MeshCentral no valida. | Planificar y aprobar la integración real: MeshCentral tras NGINX, grupo por empresa, instalación de MeshAgent, mapeo dispositivo↔nodeid y login tokens de MeshCentral. |
 | `S6-004` | **Media** | WinGet bajo `LocalSystem` sin probar en un Windows real (localización de `winget.exe`, instaladores que ignoran el modo silencioso, columnas de `winget list` truncadas que dejan la versión vacía). | Desplegar un paquete pequeño en el equipo de pruebas con el agente 0.5.0. |
+| `S6-005` | **Media** | Instalación de Windows Update y reinicio sin probar en un Windows real (COM bajo `LocalSystem`, duración, diálogo de aviso, `shutdown.exe`). | Desplegar un parche de definiciones con ventana abierta en el equipo de pruebas con el agente 0.6.0. |
+| `S6-006` | **Baja** | Si el usuario pospone el reinicio, no se reprograma: el equipo queda `reboot_pending` hasta un nuevo despliegue o un reinicio manual. | Valorar en S6.4 un reintento dentro de la misma ventana. |

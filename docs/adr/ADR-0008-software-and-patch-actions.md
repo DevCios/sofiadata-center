@@ -63,3 +63,9 @@ software y produce resultados estructurados para reportes de cumplimiento.
 - Las acciones tipadas llegan con el agente **0.5.0** (la 0.4.0 solo añadió el inventario de S6.1). La API no envía acciones de software a agentes anteriores; esas ejecuciones fallan con un mensaje que pide actualizar.
 - Permisos: se reutilizan `automation:read`, `automation:write` y `automation:approve`; todo despliegue de software requiere aprobación de otra persona, sin excepciones por rol.
 
+## Nota de implementación (S6.3, 2026-12-05)
+- Kind `patch` (agente **0.6.0**): el script de instalación va embebido en el binario; la selección aprobada (KB y clasificaciones de una lista cerrada, sin drivers ni actualizaciones de versión) llega en la variable de entorno `RMM_PATCH_REQUEST`, nunca en la línea de comandos.
+- Ventanas de mantenimiento con zona horaria propia. Se aplican dos veces: la API solo entrega el job con la ventana abierta y firma su cierre como `reboot_deadline`; el agente no reinicia si no le quedan al menos 7 minutos (aviso de 5 min + 2 min de margen) antes de ese límite.
+- Aviso de reinicio por `WTSSendMessageW`: "Sí" o sin respuesta reinicia; "No" pospone y el equipo queda `reboot_pending`. Sin sesión de usuario se reinicia dentro de la ventana. Posponer no reprograma el reinicio automáticamente.
+- Las actualizaciones que piden intervención del usuario no se instalan desatendidas y se informan como `not_started`.
+

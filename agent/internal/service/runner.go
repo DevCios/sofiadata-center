@@ -53,6 +53,8 @@ type Runner struct {
 	// only read and written by the goroutine holding patchBusy.
 	patchBusy     atomic.Bool
 	nextPatchScan time.Time
+	// rescanPatches asks for a scan on the next cycle (set after installing updates).
+	rescanPatches atomic.Bool
 }
 
 // SendOnce sends a single signed heartbeat and then processes pending work
@@ -133,10 +135,11 @@ func (r *Runner) startPatchScan(ctx context.Context, wg *sync.WaitGroup) {
 	if !r.patchBusy.CompareAndSwap(false, true) {
 		return
 	}
-	if time.Now().Before(r.nextPatchScan) {
+	if time.Now().Before(r.nextPatchScan) && !r.rescanPatches.Load() {
 		r.patchBusy.Store(false)
 		return
 	}
+	r.rescanPatches.Store(false)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
@@ -213,6 +216,10 @@ func (r *Runner) runPendingJobs(ctx context.Context) {
 		} else {
 			log.Printf("INFO: executing authorized job run_id=%s kind=%s name=%s", job.RunID, job.Kind, job.ScriptName)
 			res = executor.Run(ctx, job)
+			if job.Kind == "patch" {
+				// Report the new update state as soon as possible.
+				r.rescanPatches.Store(true)
+			}
 		}
 		if repErr := r.Client.ReportJobResult(ctx, r.State, envelope.RunID, res); repErr != nil {
 			log.Printf("WARN: failed reporting job result run_id=%s: %v", envelope.RunID, repErr)

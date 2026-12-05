@@ -22,6 +22,7 @@ type JobSpec struct {
 	JobID          string          `json:"job_id"`
 	Kind           string          `json:"kind"`
 	Software       *SoftwareAction `json:"software,omitempty"`
+	Patch          *PatchAction    `json:"patch,omitempty"`
 	ScriptName     string          `json:"script_name"`
 	Shell          string          `json:"shell"`
 	Body           string          `json:"body"`
@@ -38,6 +39,8 @@ type Result struct {
 	Stderr   string `json:"stderr"`
 	// Software is the structured outcome of a typed WinGet action.
 	Software *SoftwareOutcome `json:"software,omitempty"`
+	// Patch is the structured outcome of a Windows Update install.
+	Patch *PatchOutcome `json:"patch,omitempty"`
 }
 
 // Run executes a verified job according to its kind and fails closed on any
@@ -48,6 +51,8 @@ func Run(ctx context.Context, job JobSpec) Result {
 		return Execute(ctx, job)
 	case "software":
 		return ExecuteSoftware(ctx, job)
+	case "patch":
+		return ExecutePatch(ctx, job)
 	default:
 		return Result{Status: "failed", ExitCode: -1, Stderr: fmt.Sprintf("unsupported job kind %q", job.Kind)}
 	}

@@ -3,7 +3,7 @@
 - **Última actualización:** 2026-12-04
 - **Etapa activa:** Etapa 6 — Software y Patch Management (`IN_PROGRESS`; iniciada por el usuario el 2026-12-04)
 - **Plan de etapa:** [stage-6-plan.md](./development/stage-6-plan.md) · ADR-0008 Aceptado
-- **Sprint actual:** S6.2 implementado (catálogo y despliegues WinGet); S6.1 y S6.2 pendientes de prueba en Windows real
+- **Sprint actual:** S6.3 implementado (Windows Update con ventanas de mantenimiento); S6.1–S6.3 pendientes de prueba en Windows real
 - **Estado de Etapa 5:** `COMPLETED` *(cierre aprobado por el usuario el 2026-12-04; ver [informe de cierre](./development/stage-5-closure-report.md))*
 - **Skill maestro activo:** `sofia-data-engineering`
 
@@ -19,7 +19,7 @@
 | **3** | Inventario y Monitoreo | `COMPLETED` | S3.1–S3.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`e2c3d6b`). |
 | **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`914cb52`). |
 | **5** | Automation Engine | `COMPLETED` | S5.1–S5.4 (Cerrados) | Aprobada por el usuario el 2026-12-04 (`c5b4d3f`). ADR-0007 sigue Propuesto. [Informe de cierre](./development/stage-5-closure-report.md). |
-| **6** | Software y Patch Management | `IN_PROGRESS` | S6.2 (Implementado) | S6.1: inventario de software y Windows Update. S6.2: catálogo WinGet y despliegues tipados con aprobación de doble persona y verificación posterior (agente 0.5.0, migración `0007`). Falta probar en Windows real. |
+| **6** | Software y Patch Management | `IN_PROGRESS` | S6.3 (Implementado) | S6.1: inventario de software y Windows Update. S6.2: catálogo y despliegues WinGet (agente 0.5.0, migración `0007`). S6.3: despliegues de parches por KB/clasificación y sucursal, ventanas de mantenimiento y reinicio con aviso (agente 0.6.0, migración `0008`). Falta probar en Windows real. |
 | **7** | Gestión avanzada | `PENDING` | — | Network Monitoring (SNMP), tickets/SLA, reporting, Ansible. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |
 
@@ -80,4 +80,15 @@ Etapa 5 cerrada como `COMPLETED` el 2026-12-04 tras estas correcciones.
 - Verificado: `pytest tests/unit` 24/24; RLS live 7/7 y migración `0007` arriba/abajo/arriba en PostgreSQL 16; `ruff`, `mypy`; `gofmt`, `go vet`, `go test ./...`, build `windows/amd64`.
 - No verificado: consola (`lint`, `tsc`, `next build`) tras S6.2; WinGet real bajo `LocalSystem` en Windows; flujo en navegador; Playwright E2E.
 
-> **Próximo paso:** verificar la consola, probar el agente 0.5.0 en el equipo Windows de pruebas (inventario, parches y un despliegue de un paquete pequeño, p. ej. `7zip.7zip`) y, con aprobación, continuar con S6.3 (Windows Update).
+## Etapa 6 — Sprint S6.3 (2026-12-05)
+
+- Ventanas de mantenimiento por empresa (zona horaria IANA, días, hora de inicio, 30 min a 12 h; pueden cruzar la medianoche).
+- Despliegues de parches como jobs tipados `patch`: aprobación por KB y/o clasificación (Críticas, Seguridad, Definiciones, Acumulativos, Actualizaciones; sin drivers ni actualizaciones de versión), a equipos concretos o a una sucursal completa; siempre con aprobación de otra persona.
+- La API entrega el job solo con la ventana abierta y firma el fin de la ventana como límite de reinicio; sin ventana no se permite reiniciar.
+- Agente 0.6.0: script de instalación embebido (COM de Windows Update; la selección llega en una variable de entorno, no en la línea de comandos); omite actualizaciones que piden intervención del usuario; reinicio solo si el despliegue lo permite, antes del límite y tras avisar al usuario de la consola, que puede posponerlo (`shutdown.exe` con argv fijo y 2 min de margen). Tras instalar, vuelve a escanear parches.
+- Estado por equipo: `verified` (instalado), `reboot_pending` (instalado, falta reiniciar), `not_applicable`, `failed`; el detalle muestra cada KB y los pendientes del último escaneo.
+- Consola: ventanas, nuevo despliegue de parches, aprobación/cancelación y estado por equipo en **Software y Parches**.
+- Verificado: `pytest tests/unit` 28/28; RLS live 8/8 y migración `0008` arriba/abajo/arriba en PostgreSQL 16; `ruff`, `mypy`, `bandit`; `gofmt`, `go vet` (Linux y Windows), `go test ./...`, build `windows/amd64`; consola `lint`, `tsc`, `next build`; migración aplicada en el stack local.
+- No verificado: instalación real de Windows Update y reinicio en un Windows; diálogo de aviso de reinicio; flujo en navegador; Playwright E2E.
+
+> **Próximo paso:** probar el agente 0.6.0 en el equipo Windows de pruebas (inventario, parches, un despliegue WinGet y un despliegue de parches con ventana) y, con aprobación, cerrar con S6.4 (cumplimiento, E2E e informe de cierre).

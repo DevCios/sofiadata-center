@@ -344,3 +344,55 @@ export interface SoftwareDeploymentTarget {
 export interface SoftwareDeploymentDetail extends SoftwareDeploymentItem {
   targets: SoftwareDeploymentTarget[];
 }
+
+// Etapa 6 / S6.3 — maintenance windows and Windows Update deployments
+export interface MaintenanceWindowItem {
+  id: string;
+  tenant_id: string;
+  name: string;
+  timezone: string;
+  /** ISO weekdays of the local start: 0 = Monday ... 6 = Sunday. */
+  days_of_week: number[];
+  start_time: string;
+  duration_minutes: number;
+  created_at: string;
+  is_open_now: boolean;
+}
+
+export type RebootPolicy = "never" | "if_required";
+
+export interface PatchDeploymentItem {
+  id: string;
+  tenant_id: string;
+  job_id: string;
+  name: string;
+  kbs: string[];
+  classifications: string[];
+  reboot_policy: RebootPolicy;
+  maintenance_window_id: string | null;
+  maintenance_window_name: string | null;
+  site_id: string | null;
+  job_status: string;
+  created_by_user_id: string;
+  approved_by_user_id: string | null;
+  created_at: string;
+  counts: Record<string, number>;
+}
+
+export interface PatchTarget {
+  run_id: string;
+  device_id: string;
+  hostname: string;
+  state: string;
+  run_status: string;
+  detail: string;
+  reboot_status: string;
+  updates: { kb: string | null; title: string; result: string }[];
+  pending_count: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface PatchDeploymentDetail extends PatchDeploymentItem {
+  targets: PatchTarget[];
+}

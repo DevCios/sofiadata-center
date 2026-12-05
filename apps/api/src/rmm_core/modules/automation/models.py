@@ -42,15 +42,15 @@ class AutomationScript(Base, TimestampMixin):
     )
 
 
-# Job kinds (ADR-0008). "script" runs a library script; "software" runs a typed
-# WinGet action built by the software module, never a script.
-JOB_KINDS = ("script", "software")
+# Job kinds (ADR-0008). "script" runs a library script; "software" and "patch" run a typed
+# action built by the software module (WinGet or Windows Update), never a script.
+JOB_KINDS = ("script", "software", "patch")
 
 
 class AutomationJob(Base, TimestampMixin):
     __tablename__ = "automation_jobs"
     __table_args__ = (
-        CheckConstraint("kind IN ('script', 'software')", name="ck_automation_jobs_kind"),
+        CheckConstraint("kind IN ('script', 'software', 'patch')", name="ck_automation_jobs_kind"),
         CheckConstraint(
             "(kind = 'script') = (script_id IS NOT NULL)", name="ck_automation_jobs_script_matches_kind"
         ),

@@ -30,7 +30,7 @@ from rmm_core.modules.devices.models import Device
 from rmm_core.modules.devices.scope import apply_device_scope
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.monitoring.router import _authenticate_agent_request
-from rmm_core.shared import job_signing, winget
+from rmm_core.shared import job_signing, patching, winget
 from rmm_core.shared.db import get_db
 from rmm_core.shared.errors import AuthorizationError, ConflictError, DomainError, NotFoundError
 from rmm_core.shared.http import client_ip
@@ -67,6 +67,7 @@ def _sign_dispatch(
     job: AutomationJob,
     script: AutomationScript | None,
     now: datetime,
+    window_end: datetime | None = None,
 ) -> AgentPolledJobOut:
     """Bind everything the agent will execute to one signature (ADR-0007, ADR-0008)."""
     payload: dict[str, object] = {
@@ -85,6 +86,16 @@ def _sign_dispatch(
             "package_id": job.action.get("package_id", ""),
             "version": job.action.get("version") or "",
         }
+    elif job.kind == "patch":
+        reboot = job.action.get("reboot_policy", "never")
+        payload["script_name"] = job.name
+        payload["patch"] = {
+            "kbs": list(job.action.get("kbs") or []),
+            "classifications": list(job.action.get("classifications") or []),
+            "reboot_policy": reboot,
+            # The agent never reboots after the approved window closes.
+            "reboot_deadline": int(window_end.timestamp()) if (window_end and reboot != "never") else 0,
+        }
     else:
         if script is None:
             raise DomainError("Script del job no encontrado.", code="SCRIPT_NOT_FOUND")
@@ -101,20 +112,28 @@ def _sign_dispatch(
     return AgentPolledJobOut(run_id=run.id, signed_payload=signed_payload, signature=signature)
 
 
-def _agent_supports_software(agent_version: str) -> bool:
+# Oldest agent that understands each typed job kind.
+_MIN_AGENT_VERSION = {"software": winget.MIN_AGENT_VERSION, "patch": patching.MIN_AGENT_VERSION}
+_KIND_LABEL = {"software": "acciones de software", "patch": "instalación de parches"}
+
+
+def _agent_supports(kind: str, agent_version: str) -> bool:
+    minimum = _MIN_AGENT_VERSION.get(kind)
+    if minimum is None:
+        return True
     try:
-        return Version(agent_version) >= Version(winget.MIN_AGENT_VERSION)
+        return Version(agent_version) >= Version(minimum)
     except InvalidVersion:
         return False
 
 
 def _reject_unsupported_run(db: Session, run: AutomationJobRun, job: AutomationJob, device: Device, now: datetime) -> None:
-    """Fail a software run on an agent too old to understand typed actions (fail closed)."""
+    """Fail a typed run on an agent too old to understand it (fail closed)."""
     run.status = "failed"
     run.exit_code = -1
     run.stderr = (
-        f"El agente {device.agent_version} no soporta acciones de software; "
-        f"actualícelo a {winget.MIN_AGENT_VERSION} o superior."
+        f"El agente {device.agent_version} no soporta {_KIND_LABEL.get(job.kind, job.kind)}; "
+        f"actualícelo a {_MIN_AGENT_VERSION.get(job.kind, '')} o superior."
     )
     run.started_at = now
     run.finished_at = now
@@ -527,10 +546,17 @@ async def poll_agent_jobs(
             continue
 
         script: AutomationScript | None = None
-        if job.kind == "software":
-            if not _agent_supports_software(device.agent_version):
+        window_end: datetime | None = None
+        if job.kind in _MIN_AGENT_VERSION:
+            if not _agent_supports(job.kind, device.agent_version):
                 _reject_unsupported_run(db, run, job, device, now)
                 continue
+            window = job.action.get("window")
+            if window:
+                window_end = patching.open_window_end(window, now)
+                if window_end is None:
+                    # Outside the maintenance window: keep the run pending.
+                    continue
         else:
             script = db.execute(
                 select(AutomationScript).where(AutomationScript.id == job.script_id)
@@ -542,7 +568,7 @@ async def poll_agent_jobs(
         run.started_at = now
         job.status = "running"
         dispatched.append(
-            _sign_dispatch(device.id, run, job, script, now)
+            _sign_dispatch(device.id, run, job, script, now, window_end)
         )
         # One run per poll: the agent starts it right away, so started_at is a
         # reliable base for expiring runs that never report back.
@@ -602,6 +628,14 @@ async def report_agent_job_result(
             run.result = {}
         else:
             run.result = {"software": outcome.model_dump(mode="json")}
+    elif job is not None and job.kind == "patch":
+        if payload.patch is None:
+            run.status = "failed"
+            missing = "Resultado de parches ausente."
+            run.stderr = f"{run.stderr}\n{missing}" if run.stderr else missing
+            run.result = {}
+        else:
+            run.result = {"patch": payload.patch.model_dump(mode="json")}
 
     if job is not None:
         refresh_job_aggregate_status(db, job)

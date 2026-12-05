@@ -74,3 +74,56 @@ def target_state(run: AutomationJobRun, operation: str, pinned: str | None) -> T
     if code == "not_applicable":
         return TargetState("not_applicable", "El equipo ya estaba en el estado deseado.", version)
     return TargetState("verified", "", version)
+
+
+# =============================================================================
+# S6.3 — Windows Update deployments
+# =============================================================================
+
+_PATCH_CODE_DETAIL = {
+    "unavailable": "Windows Update no está disponible en el equipo.",
+    "invalid_action": "El agente rechazó la acción por argumentos inválidos.",
+    "timed_out": "La instalación superó el tiempo límite.",
+}
+
+_REBOOT_DETAIL = {
+    "postponed": "Actualizaciones instaladas; el usuario pospuso el reinicio.",
+    "not_allowed": "Actualizaciones instaladas; el despliegue no permite reiniciar.",
+    "outside_window": "Actualizaciones instaladas; la ventana cerró antes del reinicio.",
+    "failed": "Actualizaciones instaladas; no se pudo programar el reinicio.",
+}
+
+
+@dataclass(frozen=True)
+class PatchTargetState:
+    state: str
+    detail: str
+    reboot_status: str
+    updates: list[dict[str, Any]]
+
+
+def patch_target_state(run: AutomationJobRun) -> PatchTargetState:
+    outcome: dict[str, Any] = (run.result or {}).get("patch") or {}
+    updates = [
+        {"kb": u.get("kb"), "title": u.get("title", ""), "result": u.get("result", "")}
+        for u in outcome.get("updates") or []
+    ]
+    reboot_status = str(outcome.get("reboot_status") or "")
+    code = str(outcome.get("code") or "")
+
+    if run.status != "succeeded":
+        detail = _PATCH_CODE_DETAIL.get(code) or str(outcome.get("error") or "") or (run.stderr or "").strip()
+        return PatchTargetState(_RUN_STATE.get(run.status, "failed"), detail[:300], reboot_status, updates)
+    if code == "not_applicable":
+        return PatchTargetState(
+            "not_applicable", "Ninguna actualización aprobada estaba pendiente.", reboot_status, updates
+        )
+    failed = [u for u in updates if u["result"] not in ("succeeded", "succeeded_with_errors")]
+    if code != "ok" or failed or not updates:
+        return PatchTargetState(
+            "failed", f"{len(failed)} actualización(es) no se instalaron.", reboot_status, updates
+        )
+    if outcome.get("reboot_required") and reboot_status != "scheduled":
+        detail = _REBOOT_DETAIL.get(reboot_status, "Actualizaciones instaladas; falta reiniciar.")
+        return PatchTargetState("reboot_pending", detail, reboot_status, updates)
+    return PatchTargetState("verified", "", reboot_status, updates)

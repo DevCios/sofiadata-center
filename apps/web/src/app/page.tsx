@@ -38,6 +38,7 @@ import type {
 import { AsyncState, Button, Card, Input, StatusBadge } from "@/components/ui/primitives";
 import { DeviceSoftwarePanel } from "@/components/software/device-software-panel";
 import { SoftwareDeploymentsPanel } from "@/components/software/software-deployments-panel";
+import { PatchDeploymentsPanel } from "@/components/software/patch-deployments-panel";
 
 type NavSection =
   | "dashboard"
@@ -944,6 +945,15 @@ export default function ConsoleHomePage() {
               <div key={activeTenantId} className="space-y-6">
                 {hasPermission("automation:read") && (
                   <SoftwareDeploymentsPanel
+                    accessToken={accessToken}
+                    tenantId={activeTenantId}
+                    currentUserId={user?.id ?? null}
+                    canWrite={hasPermission("automation:write")}
+                    canApprove={hasPermission("automation:approve")}
+                  />
+                )}
+                {hasPermission("automation:read") && (
+                  <PatchDeploymentsPanel
                     accessToken={accessToken}
                     tenantId={activeTenantId}
                     currentUserId={user?.id ?? null}

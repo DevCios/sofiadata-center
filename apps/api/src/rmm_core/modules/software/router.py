@@ -3,24 +3,33 @@ from __future__ import annotations
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from datetime import time as dt_time
 
 from fastapi import APIRouter, Depends, Header, Request, status
-from sqlalchemy import desc, func, select
+from sqlalchemy import Select, desc, func, select
 from sqlalchemy.orm import Session
 
 from rmm_core.modules.audit.service import record_audit
 from rmm_core.modules.automation.models import AutomationJob, AutomationJobRun
 from rmm_core.modules.automation.service import ensure_job_in_scope, scope_jobs
 from rmm_core.modules.devices.models import Device
-from rmm_core.modules.devices.scope import apply_device_scope, get_scoped_device
+from rmm_core.modules.devices.scope import (
+    apply_device_scope,
+    ensure_site_allowed,
+    get_scoped_device,
+)
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.monitoring.router import _authenticate_agent_request
+from rmm_core.modules.sites.models import Site
 from rmm_core.modules.software.models import (
     DevicePatchState,
+    MaintenanceWindow,
+    PatchDeployment,
     SoftwareCatalogItem,
     SoftwareDeployment,
 )
 from rmm_core.modules.software.schemas import (
+    PATCH_TARGET_STATES,
     TARGET_STATES,
     AgentPatchReport,
     CatalogItemCreate,
@@ -30,8 +39,16 @@ from rmm_core.modules.software.schemas import (
     DeploymentOut,
     DeploymentTargetOut,
     DevicePatchStateOut,
+    MaintenanceWindowCreate,
+    MaintenanceWindowOut,
+    PatchDeploymentCreate,
+    PatchDeploymentDetailOut,
+    PatchDeploymentOut,
+    PatchTargetOut,
+    PatchUpdateResultOut,
 )
-from rmm_core.modules.software.service import target_state
+from rmm_core.modules.software.service import patch_target_state, target_state
+from rmm_core.shared import patching
 from rmm_core.shared.db import get_db
 from rmm_core.shared.errors import ConflictError, DomainError, NotFoundError
 from rmm_core.shared.http import client_ip
@@ -234,17 +251,11 @@ def _get_catalog_item(db: Session, tenant_id: uuid.UUID, item_id: uuid.UUID) -> 
 SOFTWARE_JOB_TIMEOUT_SECONDS = 1800
 
 
-@router.post("/software/deployments", response_model=DeploymentOut, status_code=status.HTTP_201_CREATED)
-def create_deployment(
-    payload: DeploymentCreate,
-    request: Request,
-    ctx: SecurityContext = Depends(require_permission("automation:write", require_tenant=True)),
-    db: Session = Depends(get_db),
-) -> DeploymentOut:
-    tenant_id = ctx.require_tenant_id()
-    item = _get_catalog_item(db, tenant_id, payload.catalog_item_id)
-
-    unique_device_ids = list(dict.fromkeys(payload.device_ids))
+def _windows_targets(
+    db: Session, ctx: SecurityContext, tenant_id: uuid.UUID, device_ids: list[uuid.UUID]
+) -> list[Device]:
+    """Active Windows devices the user may reach; any other id rejects the request."""
+    unique_device_ids = list(dict.fromkeys(device_ids))
     devices = list(
         db.execute(
             apply_device_scope(
@@ -267,9 +278,23 @@ def create_deployment(
     not_windows = [d.hostname for d in devices if d.os_family != "windows"]
     if not_windows:
         raise DomainError(
-            f"WinGet solo está disponible en Windows: {', '.join(sorted(not_windows))}.",
+            f"Esta acción solo está disponible en Windows: {', '.join(sorted(not_windows))}.",
             code="UNSUPPORTED_TARGET_OS",
         )
+    return devices
+
+
+@router.post("/software/deployments", response_model=DeploymentOut, status_code=status.HTTP_201_CREATED)
+def create_deployment(
+    payload: DeploymentCreate,
+    request: Request,
+    ctx: SecurityContext = Depends(require_permission("automation:write", require_tenant=True)),
+    db: Session = Depends(get_db),
+) -> DeploymentOut:
+    tenant_id = ctx.require_tenant_id()
+    item = _get_catalog_item(db, tenant_id, payload.catalog_item_id)
+
+    devices = _windows_targets(db, ctx, tenant_id, payload.device_ids)
 
     version = None if payload.operation == "uninstall" else item.pinned_version
     scheduled_for = payload.scheduled_for
@@ -431,6 +456,328 @@ def _deployment_out(
         operation=deployment.operation,
         package_id=deployment.package_id,
         version=deployment.version,
+        job_status=job.status,
+        created_by_user_id=deployment.created_by_user_id,
+        approved_by_user_id=job.approved_by_user_id,
+        created_at=deployment.created_at,
+        counts=counts,
+    )
+
+
+# =============================================================================
+# S6.3 — Maintenance windows
+# =============================================================================
+
+
+def _window_out(window: MaintenanceWindow, now: datetime) -> MaintenanceWindowOut:
+    out = MaintenanceWindowOut.model_validate(window)
+    out.is_open_now = patching.open_window_end(_snapshot(window), now) is not None
+    return out
+
+
+def _snapshot(window: MaintenanceWindow) -> dict[str, object]:
+    return patching.window_snapshot(
+        window.timezone, list(window.days_of_week), window.start_time, window.duration_minutes
+    )
+
+
+@router.get("/software/maintenance-windows", response_model=list[MaintenanceWindowOut])
+def list_maintenance_windows(
+    ctx: SecurityContext = Depends(require_permission("automation:read", require_tenant=True)),
+    db: Session = Depends(get_db),
+) -> list[MaintenanceWindowOut]:
+    tenant_id = ctx.require_tenant_id()
+    now = datetime.now(timezone.utc)
+    rows = db.execute(
+        select(MaintenanceWindow).where(MaintenanceWindow.tenant_id == tenant_id).order_by(MaintenanceWindow.name)
+    ).scalars()
+    return [_window_out(w, now) for w in rows]
+
+
+@router.post(
+    "/software/maintenance-windows", response_model=MaintenanceWindowOut, status_code=status.HTTP_201_CREATED
+)
+def create_maintenance_window(
+    payload: MaintenanceWindowCreate,
+    request: Request,
+    ctx: SecurityContext = Depends(require_permission("automation:write", require_tenant=True)),
+    db: Session = Depends(get_db),
+) -> MaintenanceWindowOut:
+    tenant_id = ctx.require_tenant_id()
+    name = payload.name.strip()
+    exists = db.execute(
+        select(MaintenanceWindow.id).where(MaintenanceWindow.tenant_id == tenant_id, MaintenanceWindow.name == name)
+    ).first()
+    if exists is not None:
+        raise ConflictError("Ya existe una ventana con ese nombre.", code="MAINTENANCE_WINDOW_EXISTS")
+    hour, minute = (int(x) for x in payload.start_time.split(":"))
+    window = MaintenanceWindow(
+        tenant_id=tenant_id,
+        name=name,
+        timezone=payload.timezone,
+        days_of_week=payload.days_of_week,
+        start_time=dt_time(hour, minute),
+        duration_minutes=payload.duration_minutes,
+        created_by_user_id=ctx.user_id,
+    )
+    db.add(window)
+    db.flush()
+    record_audit(
+        db,
+        action="software.maintenance_window_created",
+        resource_type="maintenance_window",
+        resource_id=window.id,
+        tenant_id=tenant_id,
+        actor_id=ctx.user_id,
+        ip_address=client_ip(request),
+        metadata=_snapshot(window),
+    )
+    db.flush()
+    db.refresh(window)
+    result = _window_out(window, datetime.now(timezone.utc))
+    db.commit()
+    return result
+
+
+@router.delete("/software/maintenance-windows/{window_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_maintenance_window(
+    window_id: uuid.UUID,
+    request: Request,
+    ctx: SecurityContext = Depends(require_permission("automation:write", require_tenant=True)),
+    db: Session = Depends(get_db),
+) -> None:
+    tenant_id = ctx.require_tenant_id()
+    window = _get_window(db, tenant_id, window_id)
+    used = db.execute(
+        select(PatchDeployment.id).where(PatchDeployment.maintenance_window_id == window.id).limit(1)
+    ).first()
+    if used is not None:
+        raise ConflictError(
+            "La ventana tiene despliegues de parches y no se puede eliminar.", code="MAINTENANCE_WINDOW_IN_USE"
+        )
+    record_audit(
+        db,
+        action="software.maintenance_window_deleted",
+        resource_type="maintenance_window",
+        resource_id=window.id,
+        tenant_id=tenant_id,
+        actor_id=ctx.user_id,
+        ip_address=client_ip(request),
+        metadata={"name": window.name},
+    )
+    db.delete(window)
+    db.commit()
+
+
+def _get_window(db: Session, tenant_id: uuid.UUID, window_id: uuid.UUID) -> MaintenanceWindow:
+    window = db.execute(
+        select(MaintenanceWindow).where(MaintenanceWindow.id == window_id, MaintenanceWindow.tenant_id == tenant_id)
+    ).scalar_one_or_none()
+    if window is None:
+        raise NotFoundError("Ventana de mantenimiento no encontrada.", code="MAINTENANCE_WINDOW_NOT_FOUND")
+    return window
+
+
+# =============================================================================
+# S6.3 — Windows Update deployments (typed `patch` jobs, two-person approved)
+# =============================================================================
+
+# Downloading and installing updates can take long; the agent enforces the same bound.
+PATCH_JOB_TIMEOUT_SECONDS = 7200
+
+
+@router.post("/software/patch-deployments", response_model=PatchDeploymentOut, status_code=status.HTTP_201_CREATED)
+def create_patch_deployment(
+    payload: PatchDeploymentCreate,
+    request: Request,
+    ctx: SecurityContext = Depends(require_permission("automation:write", require_tenant=True)),
+    db: Session = Depends(get_db),
+) -> PatchDeploymentOut:
+    tenant_id = ctx.require_tenant_id()
+
+    if payload.site_id is not None:
+        ensure_site_allowed(ctx, payload.site_id)
+        site = db.execute(
+            select(Site.id).where(Site.id == payload.site_id, Site.tenant_id == tenant_id)
+        ).scalar_one_or_none()
+        if site is None:
+            raise NotFoundError("Sucursal no encontrada.", code="SITE_NOT_FOUND")
+        device_ids = list(
+            db.execute(
+                select(Device.id).where(
+                    Device.tenant_id == tenant_id,
+                    Device.site_id == payload.site_id,
+                    Device.os_family == "windows",
+                    Device.revoked_at.is_(None),
+                    Device.status != "revoked",
+                )
+            ).scalars()
+        )
+        if not device_ids:
+            raise DomainError("La sucursal no tiene equipos Windows activos.", code="NO_TARGET_DEVICES")
+    else:
+        device_ids = payload.device_ids
+    devices = _windows_targets(db, ctx, tenant_id, device_ids)
+
+    window: MaintenanceWindow | None = None
+    if payload.maintenance_window_id is not None:
+        window = _get_window(db, tenant_id, payload.maintenance_window_id)
+
+    job = AutomationJob(
+        tenant_id=tenant_id,
+        kind="patch",
+        script_id=None,
+        action={
+            "kbs": payload.kbs,
+            "classifications": payload.classifications,
+            "reboot_policy": payload.reboot_policy,
+            "window": _snapshot(window) if window else None,
+        },
+        name=payload.name.strip(),
+        parameters={},
+        status="awaiting_approval",
+        requires_approval=True,
+        max_concurrency=payload.max_concurrency,
+        timeout_seconds=PATCH_JOB_TIMEOUT_SECONDS,
+        created_by_user_id=ctx.user_id,
+    )
+    db.add(job)
+    db.flush()
+    for dev in devices:
+        db.add(AutomationJobRun(tenant_id=tenant_id, job_id=job.id, device_id=dev.id, status="pending"))
+
+    deployment = PatchDeployment(
+        tenant_id=tenant_id,
+        job_id=job.id,
+        name=job.name,
+        kbs=payload.kbs,
+        classifications=payload.classifications,
+        reboot_policy=payload.reboot_policy,
+        maintenance_window_id=window.id if window else None,
+        site_id=payload.site_id,
+        created_by_user_id=ctx.user_id,
+    )
+    db.add(deployment)
+    db.flush()
+    record_audit(
+        db,
+        action="software.patch_deployment_created",
+        resource_type="patch_deployment",
+        resource_id=deployment.id,
+        tenant_id=tenant_id,
+        actor_id=ctx.user_id,
+        ip_address=client_ip(request),
+        metadata={
+            "job_id": str(job.id),
+            "kbs": payload.kbs,
+            "classifications": payload.classifications,
+            "reboot_policy": payload.reboot_policy,
+            "maintenance_window_id": str(window.id) if window else None,
+            "site_id": str(payload.site_id) if payload.site_id else None,
+            "target_count": len(devices),
+        },
+    )
+    db.flush()
+    result = _patch_deployment_out(deployment, job, window, _runs_by_job(db, [job.id]).get(job.id, []))
+    db.commit()
+    return result
+
+
+def _patch_rows(
+    db: Session, ctx: SecurityContext, tenant_id: uuid.UUID
+) -> Select[PatchDeployment, AutomationJob, MaintenanceWindow]:
+    visible_jobs = scope_jobs(select(AutomationJob.id).where(AutomationJob.tenant_id == tenant_id), ctx)
+    return (
+        select(PatchDeployment, AutomationJob, MaintenanceWindow)
+        .join(AutomationJob, AutomationJob.id == PatchDeployment.job_id)
+        .outerjoin(MaintenanceWindow, MaintenanceWindow.id == PatchDeployment.maintenance_window_id)
+        .where(PatchDeployment.tenant_id == tenant_id, PatchDeployment.job_id.in_(visible_jobs))
+    )
+
+
+@router.get("/software/patch-deployments", response_model=PaginatedResponse[PatchDeploymentOut])
+def list_patch_deployments(
+    params: PageParams = Depends(),
+    ctx: SecurityContext = Depends(require_permission("automation:read", require_tenant=True)),
+    db: Session = Depends(get_db),
+) -> PaginatedResponse[PatchDeploymentOut]:
+    tenant_id = ctx.require_tenant_id()
+    base = _patch_rows(db, ctx, tenant_id)
+    total = int(db.execute(select(func.count()).select_from(base.subquery())).scalar_one())
+    rows = db.execute(
+        base.order_by(desc(PatchDeployment.created_at)).offset(params.offset).limit(params.page_size)
+    ).all()
+    runs = _runs_by_job(db, [job.id for _, job, _ in rows])
+    items = [_patch_deployment_out(dep, job, window, runs.get(job.id, [])) for dep, job, window in rows]
+    return build_paginated(items, total, params)
+
+
+@router.get("/software/patch-deployments/{deployment_id}", response_model=PatchDeploymentDetailOut)
+def get_patch_deployment(
+    deployment_id: uuid.UUID,
+    ctx: SecurityContext = Depends(require_permission("automation:read", require_tenant=True)),
+    db: Session = Depends(get_db),
+) -> PatchDeploymentDetailOut:
+    tenant_id = ctx.require_tenant_id()
+    row = db.execute(_patch_rows(db, ctx, tenant_id).where(PatchDeployment.id == deployment_id)).first()
+    if row is None:
+        raise NotFoundError("Despliegue de parches no encontrado.", code="PATCH_DEPLOYMENT_NOT_FOUND")
+    deployment, job, window = row
+    runs = _runs_by_job(db, [job.id]).get(job.id, [])
+    device_ids = [r.device_id for r in runs]
+    hostnames = dict(
+        db.execute(select(Device.id, Device.hostname).where(Device.tenant_id == tenant_id, Device.id.in_(device_ids))).all()
+    )
+    # Current pending count from the latest scan (the agent rescans after installing).
+    pending = dict(
+        db.execute(
+            select(DevicePatchState.device_id, DevicePatchState.pending_count).where(
+                DevicePatchState.tenant_id == tenant_id, DevicePatchState.device_id.in_(device_ids)
+            )
+        ).all()
+    )
+    targets = []
+    for run in runs:
+        st = patch_target_state(run)
+        targets.append(
+            PatchTargetOut(
+                run_id=run.id,
+                device_id=run.device_id,
+                hostname=hostnames.get(run.device_id, ""),
+                state=st.state,
+                run_status=run.status,
+                detail=st.detail,
+                reboot_status=st.reboot_status,
+                updates=[PatchUpdateResultOut(**u) for u in st.updates],
+                pending_count=pending.get(run.device_id),
+                started_at=run.started_at,
+                finished_at=run.finished_at,
+            )
+        )
+    summary = _patch_deployment_out(deployment, job, window, runs)
+    return PatchDeploymentDetailOut(**summary.model_dump(), targets=targets)
+
+
+def _patch_deployment_out(
+    deployment: PatchDeployment,
+    job: AutomationJob,
+    window: MaintenanceWindow | None,
+    runs: list[AutomationJobRun],
+) -> PatchDeploymentOut:
+    counts = {state: 0 for state in PATCH_TARGET_STATES}
+    for run in runs:
+        counts[patch_target_state(run).state] += 1
+    return PatchDeploymentOut(
+        id=deployment.id,
+        tenant_id=deployment.tenant_id,
+        job_id=job.id,
+        name=deployment.name,
+        kbs=list(deployment.kbs),
+        classifications=list(deployment.classifications),
+        reboot_policy=deployment.reboot_policy,
+        maintenance_window_id=deployment.maintenance_window_id,
+        maintenance_window_name=window.name if window else None,
+        site_id=deployment.site_id,
         job_status=job.status,
         created_by_user_id=deployment.created_by_user_id,
         approved_by_user_id=job.approved_by_user_id,

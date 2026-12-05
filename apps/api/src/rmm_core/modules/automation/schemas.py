@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from rmm_core.shared import winget
+from rmm_core.shared import patching, winget
 
 
 class ScriptCreate(BaseModel):
@@ -107,9 +107,35 @@ class AgentSoftwareOutcome(BaseModel):
     check_error: str = Field(default="", max_length=1024)
 
 
+class AgentPatchUpdateResult(BaseModel):
+    """One Windows update the agent tried to install."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kb: str | None = Field(default=None, pattern=patching.KB_PATTERN)
+    title: str = Field(min_length=1, max_length=512)
+    update_id: str = Field(default="", max_length=64)
+    result: str = Field(pattern=patching.UPDATE_RESULT_PATTERN)
+    hresult: int = Field(default=0, ge=-(2**31), le=2**32 - 1)
+    reboot_required: bool = False
+
+
+class AgentPatchOutcome(BaseModel):
+    """Structured result of a Windows Update installation and the reboot decision."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    code: str = Field(pattern=patching.PATCH_OUTCOME_PATTERN)
+    updates: list[AgentPatchUpdateResult] = Field(default_factory=list, max_length=200)
+    reboot_required: bool = False
+    reboot_status: str = Field(default="not_required", pattern=patching.REBOOT_STATUS_PATTERN)
+    error: str = Field(default="", max_length=1024)
+
+
 class AgentJobResultRequest(BaseModel):
     status: str = Field(pattern="^(succeeded|failed|timed_out)$")
     exit_code: int
     stdout: str = Field(default="", max_length=65536)
     stderr: str = Field(default="", max_length=65536)
     software: AgentSoftwareOutcome | None = None
+    patch: AgentPatchOutcome | None = None

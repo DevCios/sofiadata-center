@@ -6,6 +6,13 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — 2026-12-05 (Etapa 6, Sprint S6.3)
+- Ventanas de mantenimiento por empresa y despliegues de Windows Update por KB y/o clasificación, a equipos o a una sucursal, como jobs tipados `patch` con aprobación de otra persona.
+- La API solo entrega parches con la ventana abierta; el fin de la ventana viaja firmado como límite de reinicio.
+- Agente 0.6.0: instalación con script embebido, reinicio con aviso al usuario (puede posponerlo) solo dentro de la ventana, y nuevo escaneo de parches tras instalar.
+- Migración `0008_stage6_patch_rls`: tablas `maintenance_windows` y `patch_deployments` con RLS; `automation_jobs.kind` admite `patch`.
+- API: nueva dependencia `tzdata` (zonas horarias IANA en imágenes sin base de datos del sistema).
+
 ### Added — 2026-12-04 (Etapa 6, Sprint S6.2)
 - Catálogo WinGet por empresa y despliegues de instalar/actualizar/desinstalar como jobs tipados `software`, siempre con aprobación de otra persona y verificación posterior por equipo (`verified` solo si `winget list` confirma el estado).
 - Agente 0.5.0: ejecutor WinGet sin shell; rechaza `kind` desconocidos y argumentos inválidos. La API no envía acciones de software a agentes anteriores a 0.5.0.

@@ -420,3 +420,86 @@ def test_rls_software_catalog_and_deployments_isolation() -> None:
         conn.execute(text("DELETE FROM software_catalog_items WHERE id IN (:a, :b)"), {"a": item_a, "b": item_b})
         conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": user})
         conn.execute(text("DELETE FROM tenants WHERE id IN (:a, :b)"), {"a": tenant_a, "b": tenant_b})
+
+
+def test_rls_maintenance_windows_and_patch_deployments_isolation() -> None:
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    tenant_a, tenant_b = str(uuid.uuid4()), str(uuid.uuid4())
+    user = str(uuid.uuid4())
+    win_a, win_b = str(uuid.uuid4()), str(uuid.uuid4())
+    job_a, job_b = str(uuid.uuid4()), str(uuid.uuid4())
+    dep_a, dep_b = str(uuid.uuid4()), str(uuid.uuid4())
+
+    with migrator.begin() as conn:
+        conn.execute(
+            text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, :name)"),
+            [
+                {"id": tenant_a, "slug": f"patch-dep-a-{tenant_a[:8]}", "name": "Patch Dep A"},
+                {"id": tenant_b, "slug": f"patch-dep-b-{tenant_b[:8]}", "name": "Patch Dep B"},
+            ],
+        )
+        conn.execute(
+            text("INSERT INTO users (id, email, full_name, password_hash) VALUES (:id, :email, 'RLS', 'x')"),
+            {"id": user, "email": f"patch-rls-{user[:8]}@example.com"},
+        )
+        conn.execute(
+            text(
+                "INSERT INTO maintenance_windows (id, tenant_id, name, timezone, days_of_week, start_time, "
+                "duration_minutes) VALUES (:id, :tid, 'Noche', 'America/Lima', '[5]', '22:00', 240)"
+            ),
+            [{"id": win_a, "tid": tenant_a}, {"id": win_b, "tid": tenant_b}],
+        )
+        conn.execute(
+            text(
+                "INSERT INTO automation_jobs (id, tenant_id, kind, action, name, parameters, created_by_user_id) "
+                "VALUES (:id, :tid, 'patch', '{}', 'Parches', '{}', :uid)"
+            ),
+            [{"id": job_a, "tid": tenant_a, "uid": user}, {"id": job_b, "tid": tenant_b, "uid": user}],
+        )
+        conn.execute(
+            text(
+                "INSERT INTO patch_deployments (id, tenant_id, job_id, name, kbs, maintenance_window_id, "
+                "created_by_user_id) VALUES (:id, :tid, :job, 'Parches', '[\"KB5034441\"]', :win, :uid)"
+            ),
+            [
+                {"id": dep_a, "tid": tenant_a, "job": job_a, "win": win_a, "uid": user},
+                {"id": dep_b, "tid": tenant_b, "job": job_b, "win": win_b, "uid": user},
+            ],
+        )
+
+    # A window shorter than 30 minutes is rejected by the database as well.
+    with pytest.raises(IntegrityError), migrator.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO maintenance_windows (id, tenant_id, name, timezone, start_time, duration_minutes) "
+                "VALUES (:id, :tid, 'Corta', 'UTC', '01:00', 5)"
+            ),
+            {"id": str(uuid.uuid4()), "tid": tenant_a},
+        )
+
+    expected = {"maintenance_windows": win_a, "patch_deployments": dep_a}
+    for table, own_id in expected.items():
+        with app_engine.begin() as conn:
+            assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 0  # noqa: S608
+        with app_engine.begin() as conn:
+            conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+            conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": tenant_a})
+            rows = [str(r[0]) for r in conn.execute(text(f"SELECT id FROM {table}")).all()]  # noqa: S608
+            assert rows == [own_id]
+        with pytest.raises(ProgrammingError), app_engine.begin() as conn:
+            conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+            conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": tenant_a})
+            conn.execute(
+                text(f"UPDATE {table} SET tenant_id = :other WHERE tenant_id = :tid"),  # noqa: S608
+                {"other": tenant_b, "tid": tenant_a},
+            )
+
+    with migrator.begin() as conn:
+        conn.execute(text("DELETE FROM patch_deployments WHERE id IN (:a, :b)"), {"a": dep_a, "b": dep_b})
+        conn.execute(text("DELETE FROM automation_jobs WHERE id IN (:a, :b)"), {"a": job_a, "b": job_b})
+        conn.execute(text("DELETE FROM maintenance_windows WHERE id IN (:a, :b)"), {"a": win_a, "b": win_b})
+        conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": user})
+        conn.execute(text("DELETE FROM tenants WHERE id IN (:a, :b)"), {"a": tenant_a, "b": tenant_b})

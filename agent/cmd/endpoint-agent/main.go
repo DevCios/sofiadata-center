@@ -17,7 +17,7 @@ import (
 	"rmm/endpoint-agent/internal/service"
 )
 
-const agentVersion = "0.5.0"
+const agentVersion = "0.6.0"
 
 func defaultStateDir() string {
 	if runtime.GOOS == "windows" {

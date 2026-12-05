@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, time
 from typing import Any
 
 from sqlalchemy import (
@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    Time,
     UniqueConstraint,
     Uuid,
 )
@@ -94,6 +95,67 @@ class SoftwareDeployment(Base, TimestampMixin):
     operation: Mapped[str] = mapped_column(String(16), nullable=False)
     package_id: Mapped[str] = mapped_column(String(128), nullable=False)
     version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+
+
+class MaintenanceWindow(Base, TimestampMixin):
+    """Weekly period in which patches may be installed and devices rebooted (S6.3)."""
+
+    __tablename__ = "maintenance_windows"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "name", name="uq_maintenance_windows_tenant_name"),
+        CheckConstraint(
+            "duration_minutes BETWEEN 30 AND 720", name="ck_maintenance_windows_duration"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    # IANA zone of the devices it applies to, e.g. America/Lima.
+    timezone: Mapped[str] = mapped_column(String(64), nullable=False)
+    # ISO weekdays of the local start time (0 = Monday).
+    days_of_week: Mapped[list[int]] = mapped_column(JSONBVariant, nullable=False, default=list)
+    start_time: Mapped[time] = mapped_column(Time, nullable=False)
+    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class PatchDeployment(Base, TimestampMixin):
+    """Approval of Windows updates (by KB and/or classification) for a set of devices.
+
+    Executed as a typed `patch` automation job; the window is copied into the job
+    so dispatch keeps the schedule that was approved.
+    """
+
+    __tablename__ = "patch_deployments"
+    __table_args__ = (
+        CheckConstraint("reboot_policy IN ('never', 'if_required')", name="ck_patch_deployments_reboot"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("automation_jobs.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    kbs: Mapped[list[str]] = mapped_column(JSONBVariant, nullable=False, default=list)
+    classifications: Mapped[list[str]] = mapped_column(JSONBVariant, nullable=False, default=list)
+    reboot_policy: Mapped[str] = mapped_column(String(16), nullable=False, default="never")
+    maintenance_window_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("maintenance_windows.id", ondelete="RESTRICT"), nullable=True, index=True
+    )
+    site_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("sites.id", ondelete="SET NULL"), nullable=True
+    )
     created_by_user_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
     )

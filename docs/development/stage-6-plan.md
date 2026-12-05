@@ -42,7 +42,7 @@ WSUS/Intune, actualizaciones de drivers y firmware, rollback automático de parc
 | :--- | :--- | :--- |
 | **S6.1** ✅ implementado | Inventario de software y parches en el agente; almacenamiento y vista por equipo. | `go test`, `pytest`, RLS live ✅ · prueba en Windows real pendiente |
 | **S6.2** ✅ implementado | Catálogo y despliegues WinGet (instalar/actualizar/desinstalar) con `kind` tipado, aprobación y verificación posterior. | `go test`, `pytest`, RLS live ✅ · consola, E2E y Windows real pendientes |
-| **S6.3** | Windows Update: aprobación por KB/clasificación, despliegue por sucursal, ventanas de mantenimiento y reinicios con aviso. | `go test`, `pytest`, Windows real |
+| **S6.3** ✅ implementado | Windows Update: aprobación por KB/clasificación, despliegue por sucursal, ventanas de mantenimiento y reinicios con aviso. | `go test`, `pytest`, RLS live ✅ · Windows real pendiente |
 | **S6.4** | Reporte de cumplimiento, consola completa, documentación e informe de cierre. | E2E Playwright, `next build`, informe |
 
 ## 6. Dependencias
