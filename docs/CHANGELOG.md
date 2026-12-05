@@ -6,6 +6,13 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — 2026-12-05 (E2E reproducible)
+- `tests/e2e/playwright.config.ts`, `package.json` y `tsconfig.json` propios; `docker-compose.e2e.yml` levanta un stack desechable con superadmin de prueba; job `.github/workflows/ci-e2e.yml` con secretos generados en cada run.
+- Helpers E2E: guardan el secreto MFA enrolado y no reutilizan un código TOTP (la API acepta cada código una vez).
+
+### Fixed — 2026-12-05 (E2E)
+- Spec de la Etapa 6: el equipo aparece en los formularios de WinGet y de parches; se selecciona por etiqueta exacta.
+
 ### Added — 2026-12-05 (Etapa 6, Sprint S6.4)
 - `GET /api/v1/software/compliance`: cumplimiento de Windows Update por empresa, sucursal y equipo (`compliant`, `non_compliant`, `stale`, `unknown`), respetando el alcance por sucursal.
 - Consola: panel de cumplimiento de parches con filtros y exportación CSV.

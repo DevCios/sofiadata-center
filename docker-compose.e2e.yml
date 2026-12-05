@@ -1,0 +1,15 @@
+# Disposable stack for the console E2E suites. Use a separate project name so
+# volumes (database, Redis) are fresh and the development stack is untouched:
+#
+#   E2E_ADMIN_PASSWORD=... docker compose -p sofia-e2e -f docker-compose.yml -f docker-compose.e2e.yml up -d --build --wait nginx
+#
+# nginx publishes no host port; the Playwright container joins nginx's network
+# namespace so http://localhost:8080 (the URL baked into the console) resolves.
+services:
+  api:
+    environment:
+      BOOTSTRAP_ADMIN_EMAIL: ${E2E_ADMIN_EMAIL:-e2e-admin@example.com}
+      BOOTSTRAP_ADMIN_NAME: E2E Superadmin
+      BOOTSTRAP_ADMIN_PASSWORD: ${E2E_ADMIN_PASSWORD:?E2E_ADMIN_PASSWORD must be set}
+  nginx:
+    ports: !reset []

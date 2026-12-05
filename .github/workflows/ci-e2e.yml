@@ -1,0 +1,66 @@
+name: CI Console E2E (Playwright)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  console-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE: docker compose -p sofia-e2e -f docker-compose.yml -f docker-compose.e2e.yml
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate throwaway secrets (.env)
+        run: |
+          rand() { openssl rand -hex "$1"; }
+          pg_m=$(rand 16); pg_a=$(rand 16); redis=$(rand 16)
+          fernet=$(python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())")
+          sed -e "s/CHANGE_ME_STRONG_MIGRATOR_PASSWORD/$pg_m/g" \
+              -e "s/CHANGE_ME_STRONG_APP_PASSWORD/$pg_a/g" \
+              -e "s/CHANGE_ME_STRONG_REDIS_PASSWORD/$redis/g" \
+              -e "s/CHANGE_ME_MIN_64_CHARS_RANDOM_SECRET/$(rand 48)/" \
+              -e "s/CHANGE_ME_FERNET_32_BYTE_BASE64_KEY/$fernet/" \
+              .env.example > .env
+          admin_pw="E2e-$(rand 12)"
+          echo "::add-mask::$admin_pw"
+          echo "E2E_ADMIN_PASSWORD=$admin_pw" >> "$GITHUB_ENV"
+
+      - name: Start disposable stack
+        run: |
+          $COMPOSE up -d --build --wait nginx
+          $COMPOSE exec -T api alembic upgrade head
+          $COMPOSE exec -T api python -m rmm_core.cli.seed
+
+      - name: Run Playwright
+        run: |
+          docker run --rm --ipc=host \
+            --network "container:$($COMPOSE ps -q nginx)" \
+            -v "$PWD/tests/e2e:/e2e" -w /e2e \
+            -e E2E_ADMIN_EMAIL=e2e-admin@example.com \
+            -e E2E_ADMIN_PASSWORD \
+            mcr.microsoft.com/playwright:v1.49.1-noble \
+            sh -c "npm ci --no-audit --no-fund && npx tsc --noEmit && npx playwright test"
+
+      - name: Upload report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            tests/e2e/playwright-report
+            tests/e2e/test-results
+          retention-days: 7
+
+      - name: Stack logs on failure
+        if: failure()
+        run: $COMPOSE logs --no-color --tail 200 api web nginx
+
+      - name: Tear down
+        if: always()
+        run: $COMPOSE down -v

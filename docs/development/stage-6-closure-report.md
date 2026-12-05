@@ -2,7 +2,7 @@
 
 - **Fecha del informe:** 2026-12-05
 - **Estado:** `IN_PROGRESS` — **cierre propuesto, pendiente de la aprobación del usuario** y de la prueba en Windows real (ver §5)
-- **Commits:** `126867c` (S6.1), `b14ae56` (S6.2), `523750a` (S6.3), S6.4 sin confirmar todavía
+- **Commits:** `126867c` (S6.1), `b14ae56` (S6.2), `523750a` (S6.3), `c9adbf0` (S6.4); E2E reproducible sin confirmar todavía
 - **ADR:** [ADR-0008](../adr/ADR-0008-software-and-patch-actions.md) (Aceptado)
 
 ## 1. Resumen Ejecutivo
@@ -35,7 +35,7 @@ El inventario y el escaneo de parches sí se han visto funcionar en un equipo Wi
 | 5 | Un parche aprobado se instala en un equipo real y el reinicio ocurre solo dentro de la ventana | **Pendiente** | La regla está probada a nivel unitario (`TestRestartOnlyInsideWindowAndAfterWarning`, `test_open_window_end_respects_timezone_days_and_midnight`). Falta el agente 0.6.0 en Windows. |
 | 6 | El agente rechaza argumentos inválidos o `kind` desconocido | Cumplido | `go test ./internal/executor`: `ValidatePatchAction` y la validación de software rechazan KB mal formados, clasificaciones fuera de lista, políticas desconocidas y `kind` desconocido. |
 | 7 | RLS live aísla empresas en todas las tablas nuevas | Cumplido | `tests/security/test_postgres_rls_live.py` 8/8 contra PostgreSQL 16 con `rmm_app` sin `BYPASSRLS`, tras `upgrade` → `downgrade base` → `upgrade` (2026-12-05). |
-| 8 | CI en verde y E2E de los flujos principales | **Parcial** | Las mismas comprobaciones de CI pasan en local (§4). No se ha consultado el resultado de GitHub Actions para `b14ae56` y `523750a`. El E2E `stage6-software-patches.spec.ts` está escrito y compila, pero **no se ha ejecutado** (§5). |
+| 8 | CI en verde y E2E de los flujos principales | **Parcial** | E2E Playwright 2/2 en local contra un stack desechable (2026-12-05); el job `ci-e2e.yml` lo ejecutará en GitHub. Las comprobaciones de CI pasan en local (§4), pero no se ha consultado el resultado de GitHub Actions. |
 
 ## 3. Entregables
 
@@ -83,9 +83,9 @@ Solo se evalúan los equipos Windows activos que el usuario puede ver. Cada uno 
   - `bandit` sin hallazgos en el módulo `software`.
 - **Agente:** `gofmt`, `go vet` y `go test ./...` correctos. El agente no cambia en S6.4; el build `windows/amd64` se verificó en S6.3.
 - **Consola:** `npm ci`, `npm run lint`, `tsc --noEmit` y `next build` correctos.
-- **E2E:** las specs compilan con `tsc --strict` contra `@playwright/test` 1.49.1.
+- **E2E:** `npx playwright test` 2/2 (Etapas 1 y 6) contra el stack desechable `sofia-e2e`, con superadmin de prueba enrolando MFA en el propio test.
 - **PostgreSQL real:** el endpoint de cumplimiento se ejecutó para todas las empresas de la base local y clasificó correctamente `DESKTOP-DO5T73H` como `non_compliant`.
-- **No verificado:** la vista de cumplimiento en el navegador. Iniciar sesión requiere el código MFA del administrador.
+- La vista de cumplimiento se verificó en el navegador mediante el E2E (Chromium de Playwright).
 
 ## 5. Pendientes Declarados y Riesgos Residuales
 
@@ -93,13 +93,10 @@ Solo se evalúan los equipos Windows activos que el usuario puede ver. Cada uno 
    - instalar el agente 0.6.0 en `DESKTOP-DO5T73H` u otro equipo de pruebas;
    - desplegar `7zip.7zip` y comprobar que queda `verified`;
    - crear una ventana abierta y desplegar un parche de "Definition Updates" con reinicio `if_required`.
-2. **E2E sin ejecutar.** Pasos:
-   - ejecutar `tests/e2e/stage6-software-patches.spec.ts` con `E2E_ADMIN_PASSWORD` y `E2E_ADMIN_TOTP_SECRET`;
-   - añadir `playwright.config.ts` y un job de CI. El repositorio no tiene ninguno de los dos.
-3. **CI de GitHub sin consultar** para `b14ae56`, `523750a` y el commit de S6.4.
-4. **Reinicios pospuestos** (`S6-006`): un reinicio que el usuario pospone no se reprograma.
-5. **ADR-0007** sigue Propuesto.
-6. **Acceso remoto con MeshCentral sin implementar** (`S4-001`). Es una brecha de la Etapa 4, no de esta etapa.
+2. **CI de GitHub sin consultar** para `b14ae56`, `523750a`, `c9adbf0` y el primer run del nuevo job `ci-e2e.yml`.
+3. **Reinicios pospuestos** (`S6-006`): un reinicio que el usuario pospone no se reprograma.
+4. **ADR-0007** sigue Propuesto.
+5. **Acceso remoto con MeshCentral sin implementar** (`S4-001`). Es una brecha de la Etapa 4, no de esta etapa.
 
 ## 6. Aprobación
 

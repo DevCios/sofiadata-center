@@ -107,7 +107,8 @@ test.describe("Stage 6 — Software catalog, maintenance windows, patch deployme
     await page.getByLabel("Nombre del despliegue").fill(deploymentName);
     await page.getByLabel("KB a instalar").fill("KB5034441");
     await page.getByText("Equipos concretos").click();
-    await page.getByLabel(hostname).check();
+    // The WinGet form lists the same device as "HOST(online)"; the patch form uses the bare hostname.
+    await page.getByLabel(hostname, { exact: true }).check();
     const windowSelect = page.getByLabel("Ventana de mantenimiento");
     const windowValue = await windowSelect.locator("option", { hasText: windowName }).getAttribute("value");
     await windowSelect.selectOption(windowValue ?? "");

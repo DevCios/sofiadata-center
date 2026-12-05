@@ -42,3 +42,8 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
+
+# Playwright E2E
+tests/e2e/node_modules/
+tests/e2e/test-results/
+tests/e2e/playwright-report/

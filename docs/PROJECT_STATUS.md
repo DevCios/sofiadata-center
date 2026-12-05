@@ -111,4 +111,6 @@ Etapa 5 cerrada como `COMPLETED` el 2026-12-04 tras estas correcciones.
   - CI de GitHub;
   - WinGet, parches y reinicio en un Windows real.
 
+- E2E reproducible (2026-12-05): `tests/e2e/playwright.config.ts`, stack desechable `docker-compose.e2e.yml` (proyecto `sofia-e2e`, superadmin de prueba, sin puerto en el host) y job `.github/workflows/ci-e2e.yml`. Ejecutado en local: 2/2 (Etapas 1 y 6). Resuelve `S6-007`.
+
 > **Próximo paso:** revisar el [informe de cierre propuesto](./development/stage-6-closure-report.md). La etapa no se marca `COMPLETED` ni se inicia la Etapa 7 sin aprobación explícita del usuario.

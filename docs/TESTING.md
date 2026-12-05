@@ -59,4 +59,42 @@
 | **Stage 5 Automation Engine + Live PG16 RLS (`automation`)** | `pytest tests/security/test_postgres_rls_live.py tests/unit -v` | `14 passed` (5 suites RLS live en PostgreSQL 16 + Script Library SHA-256, validación de parámetros, bloqueo pre-aprobación, aprobación, poll/result Ed25519, cancelación y aislamiento cross-tenant) | `PASS` |
 | **Stage 5 Go Agent Executor (`-race` + Windows build)** | `go test -race -v ./...` + `GOOS=windows GOARCH=amd64 go build` | `PASS` en 5/5 paquetes (`client`, `executor`, `identity`, `supervisor`, `telemetry`); rechazo de scripts alterados SHA-256 + ejecución verificada + `endpoint-agent.exe` (`6.0 MB`) | `PASS` |
 | **Stage 6 Software & Patches (2026-12-05)** | `pytest tests` + RLS live + `go test ./...` + consola `lint`/`tsc`/`next build` | `30 passed`, RLS `8 passed`; cumplimiento probado con técnico restringido por sucursal | `PASS` |
-| **Stage 6 Playwright E2E** | `tests/e2e/stage6-software-patches.spec.ts` (agente Windows simulado firmado) | Compila con `tsc --strict`; **no ejecutado** (ver `S6-007`) | `PENDING` |
+| **Stage 6 Playwright E2E (2026-12-05)** | `npx playwright test` en `tests/e2e` contra el stack desechable `sofia-e2e` (agente Windows simulado firmado) | `2 passed` (Etapa 1: login con enrolamiento MFA, empresa y auditoría; Etapa 6: cumplimiento, catálogo WinGet, ventana, despliegue de parches y bloqueo de autoaprobación) | `PASS` |
+
+## 5. Cómo ejecutar el E2E de la consola (Playwright)
+
+Las specs están en `tests/e2e/`, con su propio `package.json`, `playwright.config.ts` y los helpers compartidos en `helpers.ts`. Se ejecutan contra un stack **desechable**. Ese stack:
+
+- usa el proyecto Compose `sofia-e2e`, con volúmenes propios, así que no toca el stack de desarrollo;
+- publica nginx sin puerto en el host;
+- crea un superadmin de prueba, `e2e-admin@example.com`, con la contraseña de `E2E_ADMIN_PASSWORD`.
+
+Pasos:
+
+1. Levantar el stack con la contraseña del superadmin de prueba:
+
+   ```bash
+   export E2E_ADMIN_PASSWORD="<contraseña de prueba de 12+ caracteres>"
+   COMPOSE="docker compose -p sofia-e2e -f docker-compose.yml -f docker-compose.e2e.yml"
+   $COMPOSE up -d --build --wait nginx
+   $COMPOSE exec -T api alembic upgrade head
+   $COMPOSE exec -T api python -m rmm_core.cli.seed
+   ```
+
+2. Ejecutar Playwright dentro de la red de nginx, para que `http://localhost:8080` (la URL compilada en la consola) apunte al stack E2E:
+
+   ```bash
+   docker run --rm --ipc=host --network "container:$($COMPOSE ps -q nginx)" \
+     -v "$PWD/tests/e2e:/e2e" -w /e2e \
+     -e E2E_ADMIN_EMAIL=e2e-admin@example.com -e E2E_ADMIN_PASSWORD \
+     mcr.microsoft.com/playwright:v1.49.1-noble \
+     sh -c "npm ci && npx playwright test"
+   ```
+
+3. Destruir el stack (en la misma shell: Compose exige `E2E_ADMIN_PASSWORD` también para `down`):
+
+   ```bash
+   $COMPOSE down -v
+   ```
+
+El primer login enrola el MFA del superadmin de prueba, así que cada ejecución necesita un stack recién creado. El secreto y el último paso TOTP usado se guardan en un archivo temporal, porque la API acepta cada código una sola vez. En CI lo ejecuta `.github/workflows/ci-e2e.yml`, que genera secretos desechables en cada ejecución.
