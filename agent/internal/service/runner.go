@@ -211,8 +211,8 @@ func (r *Runner) runPendingJobs(ctx context.Context) {
 			log.Printf("ERROR: refusing job run_id=%s: %v", envelope.RunID, verifyErr)
 			res = executor.Result{Status: "failed", ExitCode: -1, Stderr: verifyErr.Error()}
 		} else {
-			log.Printf("INFO: executing authorized job run_id=%s script=%s", job.RunID, job.ScriptName)
-			res = executor.Execute(ctx, job)
+			log.Printf("INFO: executing authorized job run_id=%s kind=%s name=%s", job.RunID, job.Kind, job.ScriptName)
+			res = executor.Run(ctx, job)
 		}
 		if repErr := r.Client.ReportJobResult(ctx, r.State, envelope.RunID, res); repErr != nil {
 			log.Printf("WARN: failed reporting job result run_id=%s: %v", envelope.RunID, repErr)

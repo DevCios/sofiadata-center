@@ -240,7 +240,9 @@ export interface AutomationScriptItem {
 export interface AutomationJobItem {
   id: string;
   tenant_id: string;
-  script_id: string;
+  /** "script" runs a library script; "software" is a typed WinGet action (S6.2). */
+  kind: string;
+  script_id: string | null;
   name: string;
   status: string;
   requires_approval: boolean;
@@ -295,4 +297,50 @@ export interface DevicePatchStateItem {
   last_error: string | null;
   last_error_at: string | null;
   updated_at: string;
+}
+
+// Etapa 6 / S6.2 — WinGet catalog and deployments
+export interface SoftwareCatalogItem {
+  id: string;
+  tenant_id: string;
+  package_id: string;
+  display_name: string;
+  pinned_version: string | null;
+  notes: string;
+  created_by_user_id: string | null;
+  created_at: string;
+}
+
+export type SoftwareOperation = "install" | "upgrade" | "uninstall";
+
+export interface SoftwareDeploymentItem {
+  id: string;
+  tenant_id: string;
+  catalog_item_id: string;
+  job_id: string;
+  display_name: string;
+  operation: SoftwareOperation;
+  package_id: string;
+  version: string | null;
+  job_status: string;
+  created_by_user_id: string;
+  approved_by_user_id: string | null;
+  created_at: string;
+  counts: Record<string, number>;
+}
+
+export interface SoftwareDeploymentTarget {
+  run_id: string;
+  device_id: string;
+  hostname: string;
+  state: string;
+  run_status: string;
+  detail: string;
+  installed_version: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface SoftwareDeploymentDetail extends SoftwareDeploymentItem {
+  targets: SoftwareDeploymentTarget[];
 }

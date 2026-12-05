@@ -6,6 +6,7 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
+from packaging.version import InvalidVersion, Version
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
@@ -20,12 +21,16 @@ from rmm_core.modules.automation.schemas import (
     ScriptCreate,
     ScriptOut,
 )
-from rmm_core.modules.automation.service import refresh_job_aggregate_status
+from rmm_core.modules.automation.service import (
+    ensure_job_in_scope,
+    refresh_job_aggregate_status,
+    scope_jobs,
+)
 from rmm_core.modules.devices.models import Device
-from rmm_core.modules.devices.scope import StmtT, apply_device_scope, visible_device_ids
+from rmm_core.modules.devices.scope import apply_device_scope
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.monitoring.router import _authenticate_agent_request
-from rmm_core.shared import job_signing
+from rmm_core.shared import job_signing, winget
 from rmm_core.shared.db import get_db
 from rmm_core.shared.errors import AuthorizationError, ConflictError, DomainError, NotFoundError
 from rmm_core.shared.http import client_ip
@@ -56,52 +61,75 @@ def _validate_parameters(schema: dict, params: dict) -> None:
             raise DomainError(f"Falta parámetro obligatorio: {key}", code="MISSING_SCRIPT_PARAMETER")
 
 
-def _scope_jobs(stmt: StmtT, ctx: SecurityContext) -> StmtT:
-    """Site-restricted users only see jobs whose every target is visible to them."""
-    scope = visible_device_ids(ctx)
-    if scope is None:
-        return stmt
-    outside = select(AutomationJobRun.job_id).where(AutomationJobRun.device_id.not_in(scope))
-    return stmt.where(AutomationJob.id.not_in(outside))
-
-
-def _ensure_job_in_scope(db: Session, ctx: SecurityContext, job_id: uuid.UUID) -> None:
-    scope = visible_device_ids(ctx)
-    if scope is None:
-        return
-    outside = db.execute(
-        select(func.count())
-        .select_from(AutomationJobRun)
-        .where(AutomationJobRun.job_id == job_id, AutomationJobRun.device_id.not_in(scope))
-    ).scalar_one()
-    if outside:
-        raise NotFoundError("Job de automatización no encontrado.", code="JOB_NOT_FOUND")
-    _ensure_job_in_scope(db, ctx, job_id)
-
-
 def _sign_dispatch(
     device_id: uuid.UUID,
     run: AutomationJobRun,
     job: AutomationJob,
-    script: AutomationScript,
+    script: AutomationScript | None,
     now: datetime,
 ) -> AgentPolledJobOut:
-    """Bind everything the agent will execute to one signature (ADR-0007)."""
-    signed_payload, signature = job_signing.sign_job(
-        {
-            "run_id": str(run.id),
-            "job_id": str(job.id),
-            "device_id": str(device_id),
-            "script_name": script.name,
-            "shell": script.shell,
-            "body": script.body,
-            "sha256_hash": script.sha256_hash,
-            "parameters": job.parameters,
-            "timeout_seconds": job.timeout_seconds,
-            "expires_at": int(now.timestamp()) + JOB_SIGNATURE_TTL_SECONDS,
+    """Bind everything the agent will execute to one signature (ADR-0007, ADR-0008)."""
+    payload: dict[str, object] = {
+        "run_id": str(run.id),
+        "job_id": str(job.id),
+        "device_id": str(device_id),
+        "kind": job.kind,
+        "timeout_seconds": job.timeout_seconds,
+        "expires_at": int(now.timestamp()) + JOB_SIGNATURE_TTL_SECONDS,
+    }
+    if job.kind == "software":
+        # Typed action: no script body ever travels for software jobs.
+        payload["script_name"] = job.name
+        payload["software"] = {
+            "operation": job.action.get("operation", ""),
+            "package_id": job.action.get("package_id", ""),
+            "version": job.action.get("version") or "",
         }
-    )
+    else:
+        if script is None:
+            raise DomainError("Script del job no encontrado.", code="SCRIPT_NOT_FOUND")
+        payload.update(
+            {
+                "script_name": script.name,
+                "shell": script.shell,
+                "body": script.body,
+                "sha256_hash": script.sha256_hash,
+                "parameters": job.parameters,
+            }
+        )
+    signed_payload, signature = job_signing.sign_job(payload)
     return AgentPolledJobOut(run_id=run.id, signed_payload=signed_payload, signature=signature)
+
+
+def _agent_supports_software(agent_version: str) -> bool:
+    try:
+        return Version(agent_version) >= Version(winget.MIN_AGENT_VERSION)
+    except InvalidVersion:
+        return False
+
+
+def _reject_unsupported_run(db: Session, run: AutomationJobRun, job: AutomationJob, device: Device, now: datetime) -> None:
+    """Fail a software run on an agent too old to understand typed actions (fail closed)."""
+    run.status = "failed"
+    run.exit_code = -1
+    run.stderr = (
+        f"El agente {device.agent_version} no soporta acciones de software; "
+        f"actualícelo a {winget.MIN_AGENT_VERSION} o superior."
+    )
+    run.started_at = now
+    run.finished_at = now
+    db.flush()
+    refresh_job_aggregate_status(db, job)
+    record_audit(
+        db,
+        action="automation.job_run_unsupported_agent",
+        resource_type="automation_job_run",
+        resource_id=run.id,
+        tenant_id=run.tenant_id,
+        actor_type="system",
+        outcome="failure",
+        metadata={"job_id": str(job.id), "agent_version": device.agent_version},
+    )
 
 
 # =============================================================================
@@ -185,8 +213,8 @@ def list_jobs(
     tenant_id = ctx.require_tenant_id()
     stmt = select(AutomationJob).where(AutomationJob.tenant_id == tenant_id)
     count_stmt = select(func.count()).select_from(AutomationJob).where(AutomationJob.tenant_id == tenant_id)
-    stmt = _scope_jobs(stmt, ctx)
-    count_stmt = _scope_jobs(count_stmt, ctx)
+    stmt = scope_jobs(stmt, ctx)
+    count_stmt = scope_jobs(count_stmt, ctx)
     if status_filter:
         stmt = stmt.where(AutomationJob.status == status_filter)
         count_stmt = count_stmt.where(AutomationJob.status == status_filter)
@@ -209,7 +237,7 @@ def list_job_runs(
     ).scalar_one_or_none()
     if job is None:
         raise NotFoundError("Job de automatización no encontrado.", code="JOB_NOT_FOUND")
-    _ensure_job_in_scope(db, ctx, job_id)
+    ensure_job_in_scope(db, ctx, job_id)
     rows = list(
         db.execute(
             select(AutomationJobRun)
@@ -342,7 +370,7 @@ def approve_job(
     ).scalar_one_or_none()
     if job is None:
         raise NotFoundError("Job de automatización no encontrado.", code="JOB_NOT_FOUND")
-    _ensure_job_in_scope(db, ctx, job_id)
+    ensure_job_in_scope(db, ctx, job_id)
     if job.status != "awaiting_approval":
         raise DomainError("El job no está pendiente de aprobación.", code="INVALID_JOB_STATE")
 
@@ -402,7 +430,7 @@ def cancel_job(
     ).scalar_one_or_none()
     if job is None:
         raise NotFoundError("Job de automatización no encontrado.", code="JOB_NOT_FOUND")
-    _ensure_job_in_scope(db, ctx, job_id)
+    ensure_job_in_scope(db, ctx, job_id)
 
     now = datetime.now(timezone.utc)
     job.status = "canceled"
@@ -498,11 +526,17 @@ async def poll_agent_jobs(
         if running_count >= job.max_concurrency:
             continue
 
-        script = db.execute(
-            select(AutomationScript).where(AutomationScript.id == job.script_id)
-        ).scalar_one_or_none()
-        if script is None:
-            continue
+        script: AutomationScript | None = None
+        if job.kind == "software":
+            if not _agent_supports_software(device.agent_version):
+                _reject_unsupported_run(db, run, job, device, now)
+                continue
+        else:
+            script = db.execute(
+                select(AutomationScript).where(AutomationScript.id == job.script_id)
+            ).scalar_one_or_none()
+            if script is None:
+                continue
 
         run.status = "running"
         run.started_at = now
@@ -548,13 +582,27 @@ async def report_agent_job_result(
     if run.status != "running":
         raise ConflictError("La ejecución ya no acepta resultados.", code="JOB_RUN_NOT_RUNNING")
 
+    job = db.execute(select(AutomationJob).where(AutomationJob.id == run.job_id)).scalar_one_or_none()
+
     run.status = payload.status
     run.exit_code = payload.exit_code
     run.stdout = payload.stdout
     run.stderr = payload.stderr
     run.finished_at = now
+    if job is not None and job.kind == "software":
+        outcome = payload.software
+        if outcome is None or (
+            outcome.operation != job.action.get("operation")
+            or outcome.package_id.lower() != str(job.action.get("package_id", "")).lower()
+        ):
+            # A result that does not describe the dispatched action cannot verify it.
+            run.status = "failed"
+            mismatch = "Resultado de software ausente o no coincide con la acción."
+            run.stderr = f"{run.stderr}\n{mismatch}" if run.stderr else mismatch
+            run.result = {}
+        else:
+            run.result = {"software": outcome.model_dump(mode="json")}
 
-    job = db.execute(select(AutomationJob).where(AutomationJob.id == run.job_id)).scalar_one_or_none()
     if job is not None:
         refresh_job_aggregate_status(db, job)
 

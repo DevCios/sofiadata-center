@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { finalizeSlug, SLUG_PATTERN, toSlugInput } from "@/lib/slug";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
@@ -36,6 +37,7 @@ import type {
 } from "@/lib/types";
 import { AsyncState, Button, Card, Input, StatusBadge } from "@/components/ui/primitives";
 import { DeviceSoftwarePanel } from "@/components/software/device-software-panel";
+import { SoftwareDeploymentsPanel } from "@/components/software/software-deployments-panel";
 
 type NavSection =
   | "dashboard"
@@ -63,6 +65,8 @@ export default function ConsoleHomePage() {
   const [section, setSection] = useState<NavSection>("dashboard");
   const [newTenantName, setNewTenantName] = useState("");
   const [newTenantSlug, setNewTenantSlug] = useState("");
+  // Until the user edits the slug by hand, it follows the company name.
+  const [slugEdited, setSlugEdited] = useState(false);
   const [newSiteCode, setNewSiteCode] = useState("");
   const [newSiteName, setNewSiteName] = useState("");
   const [newTokenName, setNewTokenName] = useState("");
@@ -78,6 +82,12 @@ export default function ConsoleHomePage() {
   const [jobDeviceId, setJobDeviceId] = useState("");
   const [jobName, setJobName] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const formErrorRef = useRef<HTMLDivElement>(null);
+  // The banner sits at the top of the page: bring it into view so an error on a
+  // form further down is not missed.
+  useEffect(() => {
+    if (formError) formErrorRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [formError]);
 
   const tenantsQuery = useQuery({
     queryKey: ["tenants", accessToken],
@@ -342,16 +352,17 @@ export default function ConsoleHomePage() {
       apiRequest<Tenant>("/tenants", {
         method: "POST",
         token: accessToken,
-        body: { name: newTenantName, slug: newTenantSlug },
+        body: { name: newTenantName.trim(), slug: finalizeSlug(newTenantSlug) },
       }),
     onSuccess: () => {
       setNewTenantName("");
       setNewTenantSlug("");
+      setSlugEdited(false);
       setFormError(null);
       queryClient.invalidateQueries({ queryKey: ["tenants"] });
       queryClient.invalidateQueries({ queryKey: ["audit"] });
     },
-    onError: (err: Error) => setFormError(err.message),
+    // The error is shown next to the form (see the tenants section).
   });
 
   const createSiteMutation = useMutation({
@@ -484,7 +495,11 @@ export default function ConsoleHomePage() {
 
         <main className="flex-1 space-y-6 p-6">
           {formError && (
-            <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+            <div
+              ref={formErrorRef}
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+            >
               {formError}
             </div>
           )}
@@ -522,23 +537,48 @@ export default function ConsoleHomePage() {
                     e.preventDefault();
                     createTenantMutation.mutate();
                   }}
-                  className="mb-5 grid gap-3 sm:grid-cols-3"
+                  className="mb-5 space-y-2"
                 >
-                  <Input
-                    placeholder="Nombre empresa (ej. ACME Corp)"
-                    value={newTenantName}
-                    onChange={(e) => setNewTenantName(e.target.value)}
-                    required
-                  />
-                  <Input
-                    placeholder="Slug (ej. acme-corp)"
-                    value={newTenantSlug}
-                    onChange={(e) => setNewTenantSlug(e.target.value)}
-                    required
-                  />
-                  <Button type="submit" disabled={createTenantMutation.isPending}>
-                    Crear empresa
-                  </Button>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <Input
+                      aria-label="Nombre de la empresa"
+                      placeholder="Nombre empresa (ej. ACME Corp)"
+                      value={newTenantName}
+                      onChange={(e) => {
+                        setNewTenantName(e.target.value);
+                        if (!slugEdited) setNewTenantSlug(finalizeSlug(e.target.value));
+                      }}
+                      required
+                    />
+                    <Input
+                      aria-label="Slug de la empresa"
+                      aria-describedby="tenant-slug-help"
+                      placeholder="Slug (ej. acme-corp)"
+                      value={newTenantSlug}
+                      onChange={(e) => {
+                        setSlugEdited(true);
+                        setNewTenantSlug(toSlugInput(e.target.value));
+                      }}
+                      onBlur={() => setNewTenantSlug((s) => finalizeSlug(s))}
+                      pattern={SLUG_PATTERN}
+                      title="Solo minúsculas, números y guiones (ej. acme-corp)"
+                      minLength={2}
+                      maxLength={63}
+                      required
+                    />
+                    <Button type="submit" disabled={createTenantMutation.isPending}>
+                      {createTenantMutation.isPending ? "Creando..." : "Crear empresa"}
+                    </Button>
+                  </div>
+                  <p id="tenant-slug-help" className="text-xs text-slate-500">
+                    El slug identifica a la empresa en URLs: solo minúsculas, números y guiones. Se
+                    genera a partir del nombre.
+                  </p>
+                  {createTenantMutation.error && (
+                    <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                      No se pudo crear la empresa: {createTenantMutation.error.message}
+                    </p>
+                  )}
                 </form>
               )}
               <AsyncState
@@ -896,16 +936,25 @@ export default function ConsoleHomePage() {
                   Selecciona una empresa activa en la barra superior para consultar software y parches.
                 </p>
               </Card>
-            ) : !hasPermission("monitoring:read") ? (
+            ) : !hasPermission("monitoring:read") && !hasPermission("automation:read") ? (
               <Card title="Software y Parches">
                 <p className="text-sm text-slate-600">No tienes permiso para consultar el inventario.</p>
               </Card>
             ) : (
-              <DeviceSoftwarePanel
-                key={activeTenantId}
-                accessToken={accessToken}
-                tenantId={activeTenantId}
-              />
+              <div key={activeTenantId} className="space-y-6">
+                {hasPermission("automation:read") && (
+                  <SoftwareDeploymentsPanel
+                    accessToken={accessToken}
+                    tenantId={activeTenantId}
+                    currentUserId={user?.id ?? null}
+                    canWrite={hasPermission("automation:write")}
+                    canApprove={hasPermission("automation:approve")}
+                  />
+                )}
+                {hasPermission("monitoring:read") && (
+                  <DeviceSoftwarePanel accessToken={accessToken} tenantId={activeTenantId} />
+                )}
+              </div>
             ))}
 
           {section === "remote" && (

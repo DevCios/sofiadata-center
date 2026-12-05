@@ -3,7 +3,7 @@
 - **Última actualización:** 2026-12-04
 - **Etapa activa:** Etapa 6 — Software y Patch Management (`IN_PROGRESS`; iniciada por el usuario el 2026-12-04)
 - **Plan de etapa:** [stage-6-plan.md](./development/stage-6-plan.md) · ADR-0008 Aceptado
-- **Sprint actual:** S6.1 implementado; pendiente prueba en Windows real
+- **Sprint actual:** S6.2 implementado (catálogo y despliegues WinGet); S6.1 y S6.2 pendientes de prueba en Windows real
 - **Estado de Etapa 5:** `COMPLETED` *(cierre aprobado por el usuario el 2026-12-04; ver [informe de cierre](./development/stage-5-closure-report.md))*
 - **Skill maestro activo:** `sofia-data-engineering`
 
@@ -19,7 +19,7 @@
 | **3** | Inventario y Monitoreo | `COMPLETED` | S3.1–S3.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`e2c3d6b`). |
 | **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`914cb52`). |
 | **5** | Automation Engine | `COMPLETED` | S5.1–S5.4 (Cerrados) | Aprobada por el usuario el 2026-12-04 (`c5b4d3f`). ADR-0007 sigue Propuesto. [Informe de cierre](./development/stage-5-closure-report.md). |
-| **6** | Software y Patch Management | `IN_PROGRESS` | S6.1 (Implementado) | Inventario de software (registro) y estado de Windows Update: agente 0.4.0, migración `0006`, RLS live 6/6, `pytest` 18/18, consola. Falta probar en Windows real. |
+| **6** | Software y Patch Management | `IN_PROGRESS` | S6.2 (Implementado) | S6.1: inventario de software y Windows Update. S6.2: catálogo WinGet y despliegues tipados con aprobación de doble persona y verificación posterior (agente 0.5.0, migración `0007`). Falta probar en Windows real. |
 | **7** | Gestión avanzada | `PENDING` | — | Network Monitoring (SNMP), tickets/SLA, reporting, Ansible. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |
 
@@ -69,4 +69,15 @@ Etapa 5 cerrada como `COMPLETED` el 2026-12-04 tras estas correcciones.
 - Verificado: `go vet` (Linux y Windows), `go test ./...`, build `windows/amd64`; `pytest tests/unit` 18/18; RLS live 6/6 y migración `0006` arriba/abajo/arriba en PostgreSQL 16; `ruff`, `mypy`, `bandit`; consola `lint`, `tsc`, `next build`; migración aplicada en el stack local.
 - No verificado: colector de registro y escaneo de Windows Update en un Windows real; flujo completo en navegador; Playwright E2E.
 
-> **Próximo paso:** probar el agente 0.4.0 en un equipo Windows y, con aprobación, comenzar el Sprint S6.2 (catálogo y despliegues WinGet).
+## Etapa 6 — Sprint S6.2 (2026-12-04)
+
+- Jobs tipados (ADR-0008): `automation_jobs.kind` (`script` | `software`) y `action` estructurada; los jobs de software no llevan script. Resultado estructurado en `automation_job_runs.result`.
+- Backend: catálogo WinGet por empresa (`/software/catalog`) y despliegues (`/software/deployments`) que crean jobs `software` siempre pendientes de aprobación de otra persona; solo equipos Windows; alcance por sucursal; un agente anterior a 0.5.0 nunca recibe la acción (la ejecución falla cerrada). Migración `0007_stage6_software_rls` con RLS.
+- Estado por equipo: `verified` solo si la comprobación posterior del agente (`winget list`) muestra el estado deseado (y la versión fijada); un código de salida 0 sin comprobación queda como `succeeded` (sin verificar).
+- Agente 0.5.0: ejecutor `software` con `winget.exe` y argv fijo (sin shell), revalidación de argumentos, localización de WinGet bajo `LocalSystem` y `kind` desconocido rechazado.
+- Corregido: `_ensure_job_in_scope` se llamaba a sí mismo sin fin para usuarios restringidos por sucursal cuando el job estaba dentro de sus sucursales (ahora en `automation/service.py`, con prueba de regresión).
+- Consola: catálogo, nuevo despliegue, aprobación/cancelación y estado por equipo en **Software y Parches**.
+- Verificado: `pytest tests/unit` 24/24; RLS live 7/7 y migración `0007` arriba/abajo/arriba en PostgreSQL 16; `ruff`, `mypy`; `gofmt`, `go vet`, `go test ./...`, build `windows/amd64`.
+- No verificado: consola (`lint`, `tsc`, `next build`) tras S6.2; WinGet real bajo `LocalSystem` en Windows; flujo en navegador; Playwright E2E.
+
+> **Próximo paso:** verificar la consola, probar el agente 0.5.0 en el equipo Windows de pruebas (inventario, parches y un despliegue de un paquete pequeño, p. ej. `7zip.7zip`) y, con aprobación, continuar con S6.3 (Windows Update).

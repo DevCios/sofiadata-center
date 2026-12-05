@@ -6,6 +6,17 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — 2026-12-04 (Etapa 6, Sprint S6.2)
+- Catálogo WinGet por empresa y despliegues de instalar/actualizar/desinstalar como jobs tipados `software`, siempre con aprobación de otra persona y verificación posterior por equipo (`verified` solo si `winget list` confirma el estado).
+- Agente 0.5.0: ejecutor WinGet sin shell; rechaza `kind` desconocidos y argumentos inválidos. La API no envía acciones de software a agentes anteriores a 0.5.0.
+- Migración `0007_stage6_software_rls`: `automation_jobs.kind`/`action`, `automation_job_runs.result`, tablas `software_catalog_items` y `software_deployments` con RLS.
+- Consola: formulario de empresas con slug generado desde el nombre y errores junto al formulario.
+- **Cambio de contrato:** `JobOut.script_id` puede ser `null` y se añaden `kind` y `action`; `JobRunOut` añade `result`.
+
+### Fixed — 2026-12-04 (S6.2)
+- Recursión infinita en la comprobación de alcance por sucursal de los jobs de automatización.
+- KNOWN_ISSUES: el acceso remoto con MeshCentral figuraba como implementado; se registra la brecha real como `S4-001`.
+
 ### Fixed — 2026-12-04 (CI de seguridad)
 - `CI Security & Secrets Scanning` nunca había pasado: `aquasecurity/trivy-action@0.28.0` ya no existe. Acciones fijadas por hash de commit (`trivy-action` v0.36.0, `gitleaks-action` v2.3.9).
 - Consola: `postcss` 8.4.31 anidado en Next.js (CVE-2026-45623 y CVE-2026-73646, HIGH) sustituido por el `postcss` 8.5.34 del proyecto mediante `overrides`.

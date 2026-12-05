@@ -4,7 +4,18 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, ForeignKeyConstraint, Integer, Text, Uuid
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from rmm_core.shared.db import Base, JSONBVariant, TimestampMixin
@@ -36,3 +47,53 @@ class DevicePatchState(Base, TimestampMixin):
     scanned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_error_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SoftwareCatalogItem(Base, TimestampMixin):
+    """A WinGet package a tenant has approved for deployment (S6.2)."""
+
+    __tablename__ = "software_catalog_items"
+    __table_args__ = (UniqueConstraint("tenant_id", "package_id", name="uq_software_catalog_tenant_package"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    package_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    # Optional version every install of this item is pinned to.
+    pinned_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+
+
+class SoftwareDeployment(Base, TimestampMixin):
+    """An install/upgrade/uninstall of a catalog item, executed as a typed automation job.
+
+    Per-device progress lives in the job's runs; package and version are copied here
+    so the deployment keeps describing what was sent even if the catalog changes.
+    """
+
+    __tablename__ = "software_deployments"
+    __table_args__ = (
+        CheckConstraint("operation IN ('install', 'upgrade', 'uninstall')", name="ck_software_deployments_operation"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    catalog_item_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("software_catalog_items.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("automation_jobs.id", ondelete="CASCADE"), nullable=False, unique=True
+    )
+    operation: Mapped[str] = mapped_column(String(16), nullable=False)
+    package_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )

@@ -15,16 +15,19 @@ import (
 
 const maxOutputBytes = 64 * 1024
 
-// JobSpec describes an authorized automation script dispatched by the Core.
+// JobSpec describes an authorized job dispatched by the Core: a library script
+// (Kind "script" or empty) or a typed action such as a WinGet operation.
 type JobSpec struct {
-	RunID          string         `json:"run_id"`
-	JobID          string         `json:"job_id"`
-	ScriptName     string         `json:"script_name"`
-	Shell          string         `json:"shell"`
-	Body           string         `json:"body"`
-	SHA256Hash     string         `json:"sha256_hash"`
-	Parameters     map[string]any `json:"parameters"`
-	TimeoutSeconds int            `json:"timeout_seconds"`
+	RunID          string          `json:"run_id"`
+	JobID          string          `json:"job_id"`
+	Kind           string          `json:"kind"`
+	Software       *SoftwareAction `json:"software,omitempty"`
+	ScriptName     string          `json:"script_name"`
+	Shell          string          `json:"shell"`
+	Body           string          `json:"body"`
+	SHA256Hash     string          `json:"sha256_hash"`
+	Parameters     map[string]any  `json:"parameters"`
+	TimeoutSeconds int             `json:"timeout_seconds"`
 }
 
 // Result holds the bounded execution outcome reported back to the Core.
@@ -33,6 +36,21 @@ type Result struct {
 	ExitCode int    `json:"exit_code"`
 	Stdout   string `json:"stdout"`
 	Stderr   string `json:"stderr"`
+	// Software is the structured outcome of a typed WinGet action.
+	Software *SoftwareOutcome `json:"software,omitempty"`
+}
+
+// Run executes a verified job according to its kind and fails closed on any
+// kind this agent does not know.
+func Run(ctx context.Context, job JobSpec) Result {
+	switch job.Kind {
+	case "", "script":
+		return Execute(ctx, job)
+	case "software":
+		return ExecuteSoftware(ctx, job)
+	default:
+		return Result{Status: "failed", ExitCode: -1, Stderr: fmt.Sprintf("unsupported job kind %q", job.Kind)}
+	}
 }
 
 // VerifyIntegrity validates the SHA-256 digest of the script body before execution.

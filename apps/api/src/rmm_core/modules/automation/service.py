@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from rmm_core.modules.audit.service import record_audit
 from rmm_core.modules.automation.models import AutomationJob, AutomationJobRun
+from rmm_core.modules.devices.scope import StmtT, visible_device_ids
+from rmm_core.shared.errors import NotFoundError
+from rmm_core.shared.security import SecurityContext
 
 # Time an agent gets beyond the job timeout to report a result.
 STALE_RUN_GRACE_SECONDS = 120
@@ -62,3 +66,26 @@ def expire_stale_runs(db: Session, now: datetime) -> int:
     for job in touched.values():
         refresh_job_aggregate_status(db, job)
     return expired
+
+
+def scope_jobs(stmt: StmtT, ctx: SecurityContext) -> StmtT:
+    """Site-restricted users only see jobs whose every target is visible to them."""
+    scope = visible_device_ids(ctx)
+    if scope is None:
+        return stmt
+    outside = select(AutomationJobRun.job_id).where(AutomationJobRun.device_id.not_in(scope))
+    return stmt.where(AutomationJob.id.not_in(outside))
+
+
+def ensure_job_in_scope(db: Session, ctx: SecurityContext, job_id: uuid.UUID) -> None:
+    """Hide a job from a site-restricted user when any of its targets is outside their sites."""
+    scope = visible_device_ids(ctx)
+    if scope is None:
+        return
+    outside = db.execute(
+        select(func.count())
+        .select_from(AutomationJobRun)
+        .where(AutomationJobRun.job_id == job_id, AutomationJobRun.device_id.not_in(scope))
+    ).scalar_one()
+    if outside:
+        raise NotFoundError("Job de automatización no encontrado.", code="JOB_NOT_FOUND")

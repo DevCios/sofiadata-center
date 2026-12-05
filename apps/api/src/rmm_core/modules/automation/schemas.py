@@ -6,6 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from rmm_core.shared import winget
+
 
 class ScriptCreate(BaseModel):
     name: str = Field(min_length=2, max_length=160)
@@ -57,6 +59,7 @@ class JobRunOut(BaseModel):
     exit_code: int | None
     stdout: str
     stderr: str
+    result: dict[str, Any]
     started_at: datetime | None
     finished_at: datetime | None
 
@@ -66,7 +69,9 @@ class JobOut(BaseModel):
 
     id: uuid.UUID
     tenant_id: uuid.UUID
-    script_id: uuid.UUID
+    kind: str
+    script_id: uuid.UUID | None
+    action: dict[str, Any]
     name: str
     parameters: dict[str, Any]
     status: str
@@ -87,8 +92,24 @@ class AgentPolledJobOut(BaseModel):
     signature: str
 
 
+class AgentSoftwareOutcome(BaseModel):
+    """Structured result of a WinGet action, including the post-action check."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    operation: str = Field(pattern=winget.OPERATION_PATTERN)
+    package_id: str = Field(pattern=winget.PACKAGE_ID_PATTERN)
+    code: str = Field(pattern=winget.OUTCOME_CODE_PATTERN)
+    winget_exit_code: int = Field(default=0, ge=0, le=0xFFFFFFFF)
+    # Post-action check (winget list): None when the check itself could not run.
+    installed: bool | None = None
+    installed_version: str = Field(default="", max_length=128)
+    check_error: str = Field(default="", max_length=1024)
+
+
 class AgentJobResultRequest(BaseModel):
     status: str = Field(pattern="^(succeeded|failed|timed_out)$")
     exit_code: int
     stdout: str = Field(default="", max_length=65536)
     stderr: str = Field(default="", max_length=65536)
+    software: AgentSoftwareOutcome | None = None

@@ -57,3 +57,9 @@ software y produce resultados estructurados para reportes de cumplimiento.
 - La API COM de Windows Update puede tardar decenas de minutos: los timeouts de estas acciones
   deben ser mayores que los de scripts (hasta 2 h) sin bloquear el heartbeat (ya independiente).
 - Sin un equipo Windows de pruebas, nada de lo que ocurre en el endpoint puede verificarse.
+
+## Nota de implementación (S6.2, 2026-12-04)
+- La verificación posterior usa `winget list --id <id> --exact` ejecutado por el agente justo después de la acción, en lugar del inventario del registro: los IDs de WinGet no se corresponden de forma fiable con los nombres del registro. El servidor marca `verified` solo si esa comprobación muestra el estado deseado (y la versión fijada, si la hay).
+- Las acciones tipadas llegan con el agente **0.5.0** (la 0.4.0 solo añadió el inventario de S6.1). La API no envía acciones de software a agentes anteriores; esas ejecuciones fallan con un mensaje que pide actualizar.
+- Permisos: se reutilizan `automation:read`, `automation:write` y `automation:approve`; todo despliegue de software requiere aprobación de otra persona, sin excepciones por rol.
+

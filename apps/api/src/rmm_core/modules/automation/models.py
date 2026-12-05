@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     ForeignKeyConstraint,
@@ -41,16 +42,30 @@ class AutomationScript(Base, TimestampMixin):
     )
 
 
+# Job kinds (ADR-0008). "script" runs a library script; "software" runs a typed
+# WinGet action built by the software module, never a script.
+JOB_KINDS = ("script", "software")
+
+
 class AutomationJob(Base, TimestampMixin):
     __tablename__ = "automation_jobs"
+    __table_args__ = (
+        CheckConstraint("kind IN ('script', 'software')", name="ck_automation_jobs_kind"),
+        CheckConstraint(
+            "(kind = 'script') = (script_id IS NOT NULL)", name="ck_automation_jobs_script_matches_kind"
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid7)
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True
     )
-    script_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid(as_uuid=True), ForeignKey("automation_scripts.id", ondelete="RESTRICT"), nullable=False, index=True
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="script")
+    script_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("automation_scripts.id", ondelete="RESTRICT"), nullable=True, index=True
     )
+    # Structured arguments of a typed (non-script) job, e.g. the WinGet action.
+    action: Mapped[dict[str, Any]] = mapped_column(JSONBVariant, nullable=False, default=dict)
     name: Mapped[str] = mapped_column(String(160), nullable=False)
     parameters: Mapped[dict[str, Any]] = mapped_column(JSONBVariant, nullable=False, default=dict)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="queued", index=True)
@@ -91,5 +106,7 @@ class AutomationJobRun(Base, TimestampMixin):
     exit_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     stdout: Mapped[str] = mapped_column(Text, nullable=False, default="")
     stderr: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    # Structured outcome reported by the agent for typed jobs (e.g. {"software": {...}}).
+    result: Mapped[dict[str, Any]] = mapped_column(JSONBVariant, nullable=False, default=dict)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
