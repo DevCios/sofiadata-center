@@ -1,9 +1,10 @@
 # Estado del Proyecto — SOFIA DATA
 
 - **Última actualización:** 2026-12-05
-- **Etapa activa:** Etapa 6 — Software y Patch Management (`IN_PROGRESS`; iniciada por el usuario el 2026-12-04)
-- **Plan de etapa:** [stage-6-plan.md](./development/stage-6-plan.md) · ADR-0008 Aceptado
-- **Sprint actual:** S6.4 implementado (informe de cumplimiento, E2E e [informe de cierre propuesto](./development/stage-6-closure-report.md)); cierre pendiente de aprobación del usuario y de la prueba en Windows real de WinGet y parches
+- **Etapa activa:** Etapa 7 — Gestión Avanzada (`IN_PROGRESS`; iniciada por el usuario el 2026-12-05)
+- **Plan de etapa:** [stage-7-plan.md](./development/stage-7-plan.md) · [ADR-0009](./adr/ADR-0009-network-monitoring-agent-probe.md) **Aceptado**
+- **Sprint actual:** S7.1 (monitoreo de red) implementado y verificado con un agente SNMP real en contenedor; falta probar la sonda en un Windows real con un equipo SNMP de la red. Plan y ADR-0009 aprobados el 2026-12-05.
+- **Estado de Etapa 6:** `COMPLETED` con pendientes declarados: WinGet y parches en Windows real, `S6-004` y `S6-005`. Ver el [informe de cierre](./development/stage-6-closure-report.md).
 - **Estado de Etapa 5:** `COMPLETED` *(cierre aprobado por el usuario el 2026-12-04; ver [informe de cierre](./development/stage-5-closure-report.md))*
 - **Skill maestro activo:** `sofia-data-engineering`
 
@@ -19,8 +20,8 @@
 | **3** | Inventario y Monitoreo | `COMPLETED` | S3.1–S3.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`e2c3d6b`). |
 | **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`914cb52`). |
 | **5** | Automation Engine | `COMPLETED` | S5.1–S5.4 (Cerrados) | Aprobada por el usuario el 2026-12-04 (`c5b4d3f`). ADR-0007 sigue Propuesto. [Informe de cierre](./development/stage-5-closure-report.md). |
-| **6** | Software y Patch Management | `IN_PROGRESS` | S6.4 (Implementado; cierre propuesto) | S6.1: inventario de software y Windows Update. S6.2: catálogo y despliegues WinGet (agente 0.5.0, migración `0007`). S6.3: despliegues de parches por KB/clasificación y sucursal, ventanas de mantenimiento y reinicio con aviso (agente 0.6.0, migración `0008`). S6.4: informe de cumplimiento por empresa/sucursal/equipo con CSV. Inventario verificado en Windows real; WinGet y parches pendientes de Windows real. [Informe de cierre](./development/stage-6-closure-report.md) pendiente de aprobación. |
-| **7** | Gestión avanzada | `PENDING` | — | Network Monitoring (SNMP), tickets/SLA, reporting, Ansible. |
+| **6** | Software y Patch Management | `COMPLETED` | S6.1–S6.4 (Cerrados) | S6.1: inventario de software y Windows Update. S6.2: catálogo y despliegues WinGet (agente 0.5.0, migración `0007`). S6.3: despliegues de parches por KB/clasificación y sucursal, ventanas de mantenimiento y reinicio con aviso (agente 0.6.0, migración `0008`). S6.4: informe de cumplimiento por empresa/sucursal/equipo con CSV. Inventario verificado en Windows real; WinGet y parches pendientes de Windows real. Cerrada el 2026-12-05 al autorizar la Etapa 7, con los criterios 2 y 5 pendientes de Windows real. [Informe de cierre](./development/stage-6-closure-report.md). |
+| **7** | Gestión avanzada | `IN_PROGRESS` | S7.1 (Implementado) | [Plan](./development/stage-7-plan.md): S7.1 red (SNMP con el agente 0.7.0 como sonda, ADR-0009 Aceptado, migración `0009`), S7.2 tickets/SLA, S7.3 reportes, S7.4 activos, S7.5 Ansible, S7.6 SRE. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |
 
 ---
@@ -113,4 +114,29 @@ Etapa 5 cerrada como `COMPLETED` el 2026-12-04 tras estas correcciones.
 
 - E2E reproducible (2026-12-05): `tests/e2e/playwright.config.ts`, stack desechable `docker-compose.e2e.yml` (proyecto `sofia-e2e`, superadmin de prueba, sin puerto en el host) y job `.github/workflows/ci-e2e.yml`. Ejecutado en local: 2/2 (Etapas 1 y 6). Resuelve `S6-007`.
 
-> **Próximo paso:** revisar el [informe de cierre propuesto](./development/stage-6-closure-report.md). La etapa no se marca `COMPLETED` ni se inicia la Etapa 7 sin aprobación explícita del usuario.
+## Etapa 7 — Sprint S7.1 (2026-12-05)
+
+Monitoreo de red con el agente como sonda ([ADR-0009](./adr/ADR-0009-network-monitoring-agent-probe.md), aprobado por el usuario el 2026-12-05).
+
+- **Backend** (módulo `network`, migración `0009` con RLS en 4 tablas):
+  - credenciales SNMP v2c/v3 cifradas con Fernet (`NETWORK_CREDENTIALS_KEY`, obligatoria en producción); ninguna respuesta devuelve secretos;
+  - sondas: equipos enrolados con sucursal y agente 0.7.0 o superior;
+  - equipos de red por sucursal (router, switch, firewall, punto de acceso, impresora, UPS) con sonda de la misma sucursal, intervalo de 30 a 3600 s y hasta 500 por sonda;
+  - estado efectivo `up`/`down`/`unknown`/`no_probe`/`disabled` (sin sonda activa no se marca caído) y disponibilidad de 24 h;
+  - alertas en la tabla `alerts` (`network_device_id`, una sola entidad por alerta): caído tras 2 fallos seguidos, consumible ≤15 % (aviso) o ≤5 % (crítico), UPS en batería; se resuelven solas;
+  - API del agente `/agent/network/config` (etag) y `/agent/network/samples`; el heartbeat devuelve `network_probe` y solo las sondas piden configuración;
+  - permisos `network:read` (todos los roles de empresa) y `network:write` (operador y administrador de empresa); auditoría de cada alta, cambio y baja.
+- **Agente 0.7.0** (`internal/netprobe`): ICMP en Windows con `IcmpSendEcho` (sin privilegios), SNMP de solo lectura con `gosnmp` y OIDs fijos (sistema, interfaces, Printer-MIB, UPS-MIB), 16 sondeos en paralelo y bucle propio que no bloquea el heartbeat.
+- **Consola:** sección **Red** (equipos con estado, detalle de interfaces, consumibles, UPS y latencia de 24 h; sondas; credenciales de solo escritura). En Dispositivos se puede asignar la sucursal de un equipo y la del token de enrolamiento. La lista de alertas se refresca cada 30 s.
+- **Verificado:**
+  - backend: `pytest tests` 32/32, RLS live 9/9 (migraciones arriba, abajo y arriba en PostgreSQL 16), `ruff`, `mypy` (90 archivos), `bandit`;
+  - agente: `gofmt`, `go vet` (Linux y Windows), `go test ./...` y compilación Windows;
+  - carga: 200 objetivos con 200 ms de SNMP cada uno en 2,6 s, pico de concurrencia 16 (sesiones simuladas);
+  - SNMP real: v2c y v3 authPriv (SHA/AES) contra net-snmp 5.9.4 en contenedor, y rechazo con comunidad incorrecta;
+  - consola: `lint`, `tsc`, `next build`;
+  - E2E Playwright 3/3 en el stack desechable. La spec de Etapa 7 usa el binario real del agente (Linux) y net-snmp: sucursal, token, enrolamiento, sonda, credencial, equipo SNMP "En línea" con su sysName, equipo inalcanzable "Caído" con alerta, disponibilidad del 100 % e interfaces reales.
+- **Corregido durante la verificación:** la migración `0009` fallaba en PostgreSQL (helper `_uuid`); la consola no permitía asignar sucursal a un equipo, requisito para designarlo como sonda.
+- **No verificado:** sonda en un Windows real (ICMP de Windows y SNMP contra un equipo físico, `S7-001`); CI de GitHub (el job E2E ahora compila el agente y arranca net-snmp).
+- Pendientes conocidos: `S7-001` a `S7-005` en [KNOWN_ISSUES](./KNOWN_ISSUES.md).
+
+> **Próximo paso:** probar la sonda en el equipo Windows de pruebas (agente 0.7.0) con un router, switch o impresora de su red. Después, con aprobación, S7.2 (Service Desk).

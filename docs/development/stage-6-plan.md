@@ -1,6 +1,6 @@
 # Plan de la Etapa 6 — Software y Patch Management
 
-- **Estado:** `IN_PROGRESS` — S6.1–S6.4 implementados; cierre propuesto el 2026-12-05, pendiente de aprobación del usuario
+- **Estado:** `COMPLETED` con pendientes declarados (criterios 2 y 5 en Windows real) — cerrada al autorizar el usuario la Etapa 7 el 2026-12-05. Ver [informe de cierre](./stage-6-closure-report.md).
 - **ADR asociado:** [ADR-0008](../adr/ADR-0008-software-and-patch-actions.md) (Aceptado el 2026-12-04)
 
 ## 1. Objetivo

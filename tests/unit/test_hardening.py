@@ -209,6 +209,9 @@ def test_production_rejects_development_secrets() -> None:
     with pytest.raises(ValidationError, match="COOKIE_SECURE"):
         Settings(APP_ENV="production", JWT_SECRET_KEY="x" * 64, MFA_ENCRYPTION_KEY=fernet, COOKIE_SECURE=False,
                  _env_file=None)
+    with pytest.raises(ValidationError, match="NETWORK_CREDENTIALS_KEY"):
+        Settings(APP_ENV="production", JWT_SECRET_KEY="x" * 64, MFA_ENCRYPTION_KEY=fernet, COOKIE_SECURE=True,
+                 NETWORK_CREDENTIALS_KEY="", _env_file=None)
     ok = Settings(APP_ENV="production", JWT_SECRET_KEY="x" * 64, MFA_ENCRYPTION_KEY=fernet, COOKIE_SECURE=True,
-                  _env_file=None)
+                  NETWORK_CREDENTIALS_KEY=Fernet.generate_key().decode(), _env_file=None)
     assert ok.app_env == "production"

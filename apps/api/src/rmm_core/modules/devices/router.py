@@ -6,7 +6,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
-from sqlalchemy import func, select
+from sqlalchemy import column, func, select, table
 from sqlalchemy.orm import Session
 
 from rmm_core.modules.audit.service import record_audit
@@ -41,6 +41,9 @@ from rmm_core.shared.pagination import PageParams, PaginatedResponse, build_pagi
 from rmm_core.shared.rate_limit import get_state_store
 from rmm_core.shared.rls import apply_rls_context
 from rmm_core.shared.security import SecurityContext
+
+# Lightweight reference: the network module depends on devices, not the reverse.
+_network_probes = table("network_probes", column("device_id"), column("enabled"))
 
 
 def _sha256_hex(value: str) -> str:
@@ -574,10 +577,14 @@ async def agent_heartbeat(
         "components": [c.model_dump() for c in hb.components],
         "reported_at": now.isoformat(),
     }
+    is_probe = db.execute(
+        select(_network_probes.c.enabled).where(_network_probes.c.device_id == device.id)
+    ).scalar_one_or_none()
     db.commit()
 
     return AgentHeartbeatResponse(
         status="ok",
         server_time=now,
         next_heartbeat_seconds=HEARTBEAT_INTERVAL_SECONDS,
+        network_probe=bool(is_probe),
     )

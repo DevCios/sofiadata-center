@@ -16,6 +16,7 @@ import (
 
 	"rmm/endpoint-agent/internal/executor"
 	"rmm/endpoint-agent/internal/identity"
+	"rmm/endpoint-agent/internal/netprobe"
 	"rmm/endpoint-agent/internal/supervisor"
 	"rmm/endpoint-agent/internal/telemetry"
 )
@@ -105,6 +106,8 @@ type HeartbeatResponse struct {
 	Status               string `json:"status"`
 	ServerTime           string `json:"server_time"`
 	NextHeartbeatSeconds int    `json:"next_heartbeat_seconds"`
+	// NetworkProbe is true when the console designated this device as a network probe.
+	NetworkProbe bool `json:"network_probe"`
 }
 
 func (c *Client) Enroll(ctx context.Context, req EnrollRequest) (*EnrollResponse, error) {
@@ -283,4 +286,46 @@ func (c *Client) SendConsent(ctx context.Context, st *identity.State, sessionID 
 // ReportJobResult posts the signed execution outcome of an automation job run.
 func (c *Client) ReportJobResult(ctx context.Context, st *identity.State, runID string, res executor.Result) error {
 	return c.postSignedJSON(ctx, st, "/api/v1/agent/jobs/"+runID+"/result", res)
+}
+
+// maxNetworkSamplesPerRequest mirrors the API cap on /agent/network/samples.
+const maxNetworkSamplesPerRequest = 500
+
+// NetworkSamplesResult is the API's tally for one upload.
+type NetworkSamplesResult struct {
+	Accepted        int `json:"accepted"`
+	Rejected        int `json:"rejected"`
+	AlertsTriggered int `json:"alerts_triggered"`
+	AlertsResolved  int `json:"alerts_resolved"`
+}
+
+// FetchNetworkConfig asks for the probe's targets; etag lets the API answer
+// "unchanged" without resending credentials.
+func (c *Client) FetchNetworkConfig(ctx context.Context, st *identity.State, etag string) (*netprobe.Config, error) {
+	var cfg netprobe.Config
+	if err := c.postSigned(ctx, st, "/api/v1/agent/network/config", map[string]string{"etag": etag}, &cfg); err != nil {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
+// SendNetworkSamples uploads poll results in chunks the API accepts.
+func (c *Client) SendNetworkSamples(ctx context.Context, st *identity.State, samples []netprobe.Sample) (NetworkSamplesResult, error) {
+	var total NetworkSamplesResult
+	for start := 0; start < len(samples); start += maxNetworkSamplesPerRequest {
+		end := start + maxNetworkSamplesPerRequest
+		if end > len(samples) {
+			end = len(samples)
+		}
+		var res NetworkSamplesResult
+		payload := map[string]any{"samples": samples[start:end]}
+		if err := c.postSigned(ctx, st, "/api/v1/agent/network/samples", payload, &res); err != nil {
+			return total, err
+		}
+		total.Accepted += res.Accepted
+		total.Rejected += res.Rejected
+		total.AlertsTriggered += res.AlertsTriggered
+		total.AlertsResolved += res.AlertsResolved
+	}
+	return total, nil
 }

@@ -1,7 +1,7 @@
 # Informe de Cierre — Etapa 6: Software y Patch Management
 
 - **Fecha del informe:** 2026-12-05
-- **Estado:** `IN_PROGRESS` — **cierre propuesto, pendiente de la aprobación del usuario** y de la prueba en Windows real (ver §5)
+- **Estado:** `COMPLETED` con pendientes declarados (criterios 2 y 5). El usuario autorizó la Etapa 7 el 2026-12-05.
 - **Commits:** `126867c` (S6.1), `b14ae56` (S6.2), `523750a` (S6.3), `c9adbf0` (S6.4); E2E reproducible sin confirmar todavía
 - **ADR:** [ADR-0008](../adr/ADR-0008-software-and-patch-actions.md) (Aceptado)
 
@@ -100,9 +100,9 @@ Solo se evalúan los equipos Windows activos que el usuario puede ver. Cada uno 
 
 ## 6. Aprobación
 
-**Pendiente.** La Etapa 6 sigue `IN_PROGRESS`. Hay dos caminos:
+El 2026-12-05 el usuario ordenó iniciar la Etapa 7. Se registra como cierre de la Etapa 6 **con pendientes declarados**:
 
-- aprobar el cierre con los criterios 2 y 5 declarados como pendientes;
-- esperar a la prueba en Windows real.
+- criterio 2: despliegue WinGet `verified` en un Windows real;
+- criterio 5: parche y reinicio dentro de la ventana en un Windows real.
 
-En ambos casos, la Etapa 7 **no se inicia** sin autorización explícita del usuario.
+Ambos quedan abiertos en KNOWN_ISSUES (`S6-004` y `S6-005`) y se verificarán cuando el agente 0.6.0 se instale en un equipo de pruebas.

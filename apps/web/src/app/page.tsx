@@ -11,6 +11,7 @@ import {
   LayoutDashboard,
   LogOut,
   MapPin,
+  Network,
   Monitor,
   Package,
   Shield,
@@ -40,6 +41,7 @@ import { DeviceSoftwarePanel } from "@/components/software/device-software-panel
 import { SoftwareDeploymentsPanel } from "@/components/software/software-deployments-panel";
 import { PatchDeploymentsPanel } from "@/components/software/patch-deployments-panel";
 import { PatchCompliancePanel } from "@/components/software/patch-compliance-panel";
+import { NetworkPanel } from "@/components/network/network-panel";
 
 type NavSection =
   | "dashboard"
@@ -48,6 +50,7 @@ type NavSection =
   | "devices"
   | "monitoring"
   | "software"
+  | "network"
   | "remote"
   | "automation"
   | "users"
@@ -72,6 +75,7 @@ export default function ConsoleHomePage() {
   const [newSiteCode, setNewSiteCode] = useState("");
   const [newSiteName, setNewSiteName] = useState("");
   const [newTokenName, setNewTokenName] = useState("");
+  const [newTokenSiteId, setNewTokenSiteId] = useState("");
   const [createdToken, setCreatedToken] = useState<string | null>(null);
   const [remoteDeviceId, setRemoteDeviceId] = useState("");
   const [remoteMode, setRemoteMode] = useState<"desktop" | "terminal" | "files">("desktop");
@@ -144,12 +148,33 @@ export default function ConsoleHomePage() {
         method: "POST",
         token: accessToken,
         tenantId: activeTenantId,
-        body: { name: newTokenName || "Windows Endpoint Token", max_uses: 10, expires_in_hours: 24 },
+        body: {
+          name: newTokenName || "Windows Endpoint Token",
+          max_uses: 10,
+          expires_in_hours: 24,
+          site_id: newTokenSiteId || null,
+        },
       }),
     onSuccess: (data) => {
       setNewTokenName("");
       setCreatedToken(data.raw_token);
       setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
+  const updateDeviceSiteMutation = useMutation({
+    mutationFn: ({ deviceId, siteId }: { deviceId: string; siteId: string }) =>
+      apiRequest<DeviceItem>(`/devices/${deviceId}`, {
+        method: "PATCH",
+        token: accessToken,
+        tenantId: activeTenantId,
+        body: { site_id: siteId || null },
+      }),
+    onSuccess: () => {
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["devices"] });
       queryClient.invalidateQueries({ queryKey: ["audit"] });
     },
     onError: (err: Error) => setFormError(err.message),
@@ -188,6 +213,7 @@ export default function ConsoleHomePage() {
         tenantId: activeTenantId,
       }),
     enabled: Boolean(accessToken) && Boolean(activeTenantId) && hasPermission("alerts:read"),
+    refetchInterval: 30000,
   });
 
   const alertActionMutation = useMutation({
@@ -419,6 +445,7 @@ export default function ConsoleHomePage() {
     { id: "devices", label: "Dispositivos", icon: <Monitor className="h-4 w-4" /> },
     { id: "monitoring", label: "Monitoreo y Alertas", icon: <Activity className="h-4 w-4" /> },
     { id: "software", label: "Software y Parches", icon: <Package className="h-4 w-4" /> },
+    { id: "network", label: "Red", icon: <Network className="h-4 w-4" /> },
     { id: "remote", label: "Acceso Remoto", icon: <Terminal className="h-4 w-4" /> },
     { id: "automation", label: "Automatización", icon: <Zap className="h-4 w-4" /> },
     { id: "users", label: "Usuarios y RBAC", icon: <Users className="h-4 w-4" /> },
@@ -738,6 +765,19 @@ export default function ConsoleHomePage() {
                           onChange={(e) => setNewTokenName(e.target.value)}
                           className="max-w-xs"
                         />
+                        <select
+                          aria-label="Sucursal del token"
+                          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                          value={newTokenSiteId}
+                          onChange={(e) => setNewTokenSiteId(e.target.value)}
+                        >
+                          <option value="">Sin sucursal</option>
+                          {(sitesQuery.data?.items ?? []).map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.name}
+                            </option>
+                          ))}
+                        </select>
                         <Button
                           onClick={() => createEnrollmentTokenMutation.mutate()}
                           disabled={createEnrollmentTokenMutation.isPending}
@@ -765,6 +805,7 @@ export default function ConsoleHomePage() {
                           <tr>
                             <th className="py-2">Hostname</th>
                             <th className="py-2">SO / Agente</th>
+                            <th className="py-2">Sucursal</th>
                             <th className="py-2">Estado</th>
                             <th className="py-2">Último Heartbeat</th>
                             <th className="py-2">Acciones</th>
@@ -776,6 +817,30 @@ export default function ConsoleHomePage() {
                               <td className="py-2.5 font-medium">{d.hostname}</td>
                               <td className="py-2.5 text-xs text-slate-600">
                                 {d.os_family} ({d.arch}) · v{d.agent_version}
+                              </td>
+                              <td className="py-2.5">
+                                {hasPermission("devices:update") && d.status !== "revoked" ? (
+                                  <select
+                                    aria-label={`Sucursal de ${d.hostname}`}
+                                    className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs"
+                                    value={d.site_id ?? ""}
+                                    disabled={updateDeviceSiteMutation.isPending}
+                                    onChange={(e) =>
+                                      updateDeviceSiteMutation.mutate({ deviceId: d.id, siteId: e.target.value })
+                                    }
+                                  >
+                                    <option value="">Sin sucursal</option>
+                                    {(sitesQuery.data?.items ?? []).map((s) => (
+                                      <option key={s.id} value={s.id}>
+                                        {s.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                ) : (
+                                  <span className="text-xs text-slate-600">
+                                    {(sitesQuery.data?.items ?? []).find((s) => s.id === d.site_id)?.name ?? "—"}
+                                  </span>
+                                )}
                               </td>
                               <td className="py-2.5">
                                 <StatusBadge
@@ -969,6 +1034,26 @@ export default function ConsoleHomePage() {
                   <DeviceSoftwarePanel accessToken={accessToken} tenantId={activeTenantId} />
                 )}
               </div>
+            ))}
+
+          {section === "network" &&
+            (!activeTenantId ? (
+              <Card title="Red">
+                <p className="text-sm text-slate-600">
+                  Selecciona una empresa activa en la barra superior para consultar sus equipos de red.
+                </p>
+              </Card>
+            ) : !hasPermission("network:read") ? (
+              <Card title="Red">
+                <p className="text-sm text-slate-600">No tienes permiso para consultar el monitoreo de red.</p>
+              </Card>
+            ) : (
+              <NetworkPanel
+                key={activeTenantId}
+                accessToken={accessToken}
+                tenantId={activeTenantId}
+                canWrite={hasPermission("network:write")}
+              />
             ))}
 
           {section === "remote" && (

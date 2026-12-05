@@ -2,16 +2,17 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timezone
+from typing import Any, TypeVar
 
 from fastapi import APIRouter, Depends, Header, Query, Request
-from sqlalchemy import desc, func, select
+from sqlalchemy import Select, column, desc, func, or_, select, table
 from sqlalchemy.orm import Session
 
 from rmm_core.modules.audit.service import record_audit
 from rmm_core.modules.devices.crypto import verify_agent_signature
 from rmm_core.modules.devices.models import Device
 from rmm_core.modules.devices.router import AGENT_TIMESTAMP_SKEW_SECONDS
-from rmm_core.modules.devices.scope import apply_device_scope, get_scoped_device
+from rmm_core.modules.devices.scope import apply_device_scope, get_scoped_device, visible_device_ids
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.integrations.zabbix_adapter import ZabbixAgent2Adapter
 from rmm_core.modules.monitoring.evaluator import evaluate_metric_alerts
@@ -337,6 +338,46 @@ def list_critical_devices(
     return critical
 
 
+# Network devices (S7.1) are referenced as a bare table so monitoring does not
+# import the network module, which itself depends on monitoring for alerts.
+_network_devices = table("network_devices", column("id"), column("site_id"))
+
+StmtT = TypeVar("StmtT", bound=Select[Any])
+
+
+def _apply_alert_scope(stmt: StmtT, ctx: SecurityContext) -> StmtT:
+    """Alerts of visible devices, or of network devices in the user's sites."""
+    if ctx.allowed_site_ids is None:
+        return stmt
+    visible_devices = visible_device_ids(ctx)
+    device_clause = (
+        Alert.device_id.in_(visible_devices) if visible_devices is not None else Alert.device_id.isnot(None)
+    )
+    visible_network = select(_network_devices.c.id).where(
+        _network_devices.c.site_id.in_(list(ctx.allowed_site_ids))
+    )
+    return stmt.where(or_(device_clause, Alert.network_device_id.in_(visible_network)))
+
+
+def _ensure_alert_in_scope(db: Session, ctx: SecurityContext, alert: Alert) -> None:
+    if alert.device_id is not None:
+        get_scoped_device(db, ctx, alert.device_id)
+        return
+    if ctx.allowed_site_ids is None:
+        return
+    site_id = db.execute(
+        select(_network_devices.c.site_id).where(_network_devices.c.id == alert.network_device_id)
+    ).scalar_one_or_none()
+    if site_id not in ctx.allowed_site_ids:
+        raise NotFoundError("Alerta no encontrada.", code="ALERT_NOT_FOUND")
+
+
+def _alert_audit_metadata(alert: Alert) -> dict[str, Any]:
+    if alert.device_id is not None:
+        return {"device_id": str(alert.device_id), "metric_name": alert.metric_name}
+    return {"network_device_id": str(alert.network_device_id), "metric_name": alert.metric_name}
+
+
 @router.get("/alerts", response_model=PaginatedResponse[AlertOut])
 def list_alerts(
     params: PageParams = Depends(),
@@ -348,8 +389,8 @@ def list_alerts(
     tenant_id = ctx.require_tenant_id()
     stmt = select(Alert).where(Alert.tenant_id == tenant_id)
     count_stmt = select(func.count()).select_from(Alert).where(Alert.tenant_id == tenant_id)
-    stmt = apply_device_scope(stmt, ctx, Alert.device_id)
-    count_stmt = apply_device_scope(count_stmt, ctx, Alert.device_id)
+    stmt = _apply_alert_scope(stmt, ctx)
+    count_stmt = _apply_alert_scope(count_stmt, ctx)
 
     if status_filter:
         stmt = stmt.where(Alert.status == status_filter)
@@ -380,7 +421,7 @@ def acknowledge_alert(
     ).scalar_one_or_none()
     if alert is None:
         raise NotFoundError("Alerta no encontrada.", code="ALERT_NOT_FOUND")
-    get_scoped_device(db, ctx, alert.device_id)
+    _ensure_alert_in_scope(db, ctx, alert)
 
     alert.status = "acknowledged"
     alert.acknowledged_by_user_id = ctx.user_id
@@ -394,7 +435,7 @@ def acknowledge_alert(
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
         ip_address=client_ip(request),
-        metadata={"device_id": str(alert.device_id), "metric_name": alert.metric_name},
+        metadata=_alert_audit_metadata(alert),
     )
     db.flush()
     db.refresh(alert)
@@ -416,7 +457,7 @@ def resolve_alert(
     ).scalar_one_or_none()
     if alert is None:
         raise NotFoundError("Alerta no encontrada.", code="ALERT_NOT_FOUND")
-    get_scoped_device(db, ctx, alert.device_id)
+    _ensure_alert_in_scope(db, ctx, alert)
 
     alert.status = "resolved"
     alert.resolved_at = datetime.now(timezone.utc)
@@ -429,7 +470,7 @@ def resolve_alert(
         tenant_id=tenant_id,
         actor_id=ctx.user_id,
         ip_address=client_ip(request),
-        metadata={"device_id": str(alert.device_id), "metric_name": alert.metric_name},
+        metadata=_alert_audit_metadata(alert),
     )
     db.flush()
     db.refresh(alert)

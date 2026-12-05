@@ -55,6 +55,11 @@ type Runner struct {
 	nextPatchScan time.Time
 	// rescanPatches asks for a scan on the next cycle (set after installing updates).
 	rescanPatches atomic.Bool
+
+	// netProbe mirrors the heartbeat's network_probe flag; netRefresh asks the
+	// probe loop to re-read its configuration now (set when the flag changes).
+	netProbe   atomic.Bool
+	netRefresh atomic.Bool
 }
 
 // SendOnce sends a single signed heartbeat and then processes pending work
@@ -89,6 +94,9 @@ func (r *Runner) sendHeartbeat(ctx context.Context) (*client.HeartbeatResponse, 
 	})
 	if err != nil {
 		return nil, err
+	}
+	if r.netProbe.Swap(resp.NetworkProbe) != resp.NetworkProbe {
+		r.netRefresh.Store(true)
 	}
 	r.reportInventory(ctx, hostname)
 	if metErr := r.Client.SendMetrics(ctx, r.State, telemetry.CollectMetrics(ctx)); metErr != nil {
@@ -265,6 +273,12 @@ func (r *Runner) RunLoop(parent context.Context) error {
 	if interval < 5*time.Second {
 		interval = 30 * time.Second
 	}
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		r.netProbeLoop(ctx)
+	}()
 
 	backoff := interval
 	for {

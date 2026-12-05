@@ -59,6 +59,8 @@
 | **Stage 5 Automation Engine + Live PG16 RLS (`automation`)** | `pytest tests/security/test_postgres_rls_live.py tests/unit -v` | `14 passed` (5 suites RLS live en PostgreSQL 16 + Script Library SHA-256, validación de parámetros, bloqueo pre-aprobación, aprobación, poll/result Ed25519, cancelación y aislamiento cross-tenant) | `PASS` |
 | **Stage 5 Go Agent Executor (`-race` + Windows build)** | `go test -race -v ./...` + `GOOS=windows GOARCH=amd64 go build` | `PASS` en 5/5 paquetes (`client`, `executor`, `identity`, `supervisor`, `telemetry`); rechazo de scripts alterados SHA-256 + ejecución verificada + `endpoint-agent.exe` (`6.0 MB`) | `PASS` |
 | **Stage 6 Software & Patches (2026-12-05)** | `pytest tests` + RLS live + `go test ./...` + consola `lint`/`tsc`/`next build` | `30 passed`, RLS `8 passed`; cumplimiento probado con técnico restringido por sucursal | `PASS` |
+| **Stage 7 S7.1 Red (2026-12-05)** | `pytest tests` + RLS live + `go test ./...` (incluida carga de 200 objetivos) + SNMP real contra net-snmp | `32 passed`, RLS `9 passed`; v2c y v3 authPriv contra net-snmp 5.9.4 | `PASS` |
+| **Stage 7 Playwright E2E (2026-12-05)** | `npx playwright test` con `E2E_AGENT_BIN` y `E2E_SNMP_TARGET` | `3 passed`; la spec de red usa el agente real (Linux) como sonda | `PASS` |
 | **Stage 6 Playwright E2E (2026-12-05)** | `npx playwright test` en `tests/e2e` contra el stack desechable `sofia-e2e` (agente Windows simulado firmado) | `2 passed` (Etapa 1: login con enrolamiento MFA, empresa y auditoría; Etapa 6: cumplimiento, catálogo WinGet, ventana, despliegue de parches y bloqueo de autoaprobación) | `PASS` |
 
 ## 5. Cómo ejecutar el E2E de la consola (Playwright)
@@ -90,6 +92,23 @@ Pasos:
      mcr.microsoft.com/playwright:v1.49.1-noble \
      sh -c "npm ci && npx playwright test"
    ```
+
+   La spec de Etapa 7 (`stage7-network.spec.ts`) usa el agente real como sonda. Se omite si faltan sus variables. Para ejecutarla:
+
+   ```bash
+   # Binario Linux del agente
+   docker run --rm -v "$PWD/agent:/src" -w /src -e CGO_ENABLED=0 golang:1.24-alpine \
+     go build -trimpath -o /src/endpoint-agent-linux ./cmd/endpoint-agent
+   mkdir -p tests/e2e/.bin && mv agent/endpoint-agent-linux tests/e2e/.bin/endpoint-agent
+   # Simulador SNMP (net-snmp) en la red de nginx
+   docker run -d --name snmpd-e2e --network sofia-e2e_edge_net \
+     -v "$PWD/tests/fixtures/snmpd/snmpd.sh:/snmpd.sh:ro" alpine:3.20 sh /snmpd.sh
+   export E2E_SNMP_TARGET=$(docker inspect -f '{{(index .NetworkSettings.Networks "sofia-e2e_edge_net").IPAddress}}' snmpd-e2e)
+   ```
+
+   y añadir `-e E2E_AGENT_BIN=/e2e/.bin/endpoint-agent -e E2E_SNMP_TARGET` al `docker run` de Playwright. Al terminar, `docker rm -f snmpd-e2e`.
+
+   La prueba de integración SNMP del agente usa el mismo simulador: `NETPROBE_SNMP_TARGET=<ip> NETPROBE_SNMP_COMMUNITY=e2e-community NETPROBE_SNMP_V3_USER=e2euser NETPROBE_SNMP_V3_AUTH=authpass123 NETPROBE_SNMP_V3_PRIV=privpass123 go test ./internal/netprobe -run TestRealSNMPAgent` (credenciales de laboratorio de `tests/fixtures/snmpd/snmpd.sh`).
 
 3. Destruir el stack (en la misma shell: Compose exige `E2E_ADMIN_PASSWORD` también para `down`):
 

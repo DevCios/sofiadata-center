@@ -35,7 +35,8 @@ class DeviceInventoryOut(BaseModel):
 
     id: uuid.UUID
     tenant_id: uuid.UUID
-    device_id: uuid.UUID
+    device_id: uuid.UUID | None
+    network_device_id: uuid.UUID | None = None
     hardware: dict[str, Any]
     software: list[dict[str, Any]]
     services: list[dict[str, Any]]
@@ -71,7 +72,8 @@ class DeviceMetricSampleOut(BaseModel):
 
     id: uuid.UUID
     tenant_id: uuid.UUID
-    device_id: uuid.UUID
+    device_id: uuid.UUID | None
+    network_device_id: uuid.UUID | None = None
     source: str
     cpu_percent: float
     ram_percent: float
@@ -89,7 +91,8 @@ class AlertOut(BaseModel):
 
     id: uuid.UUID
     tenant_id: uuid.UUID
-    device_id: uuid.UUID
+    device_id: uuid.UUID | None
+    network_device_id: uuid.UUID | None = None
     metric_name: str
     severity: str
     status: str
@@ -105,7 +108,8 @@ class AlertOut(BaseModel):
 
 
 class CriticalDeviceOut(BaseModel):
-    device_id: uuid.UUID
+    device_id: uuid.UUID | None
+    network_device_id: uuid.UUID | None = None
     hostname: str
     status: str
     cpu_percent: float

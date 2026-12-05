@@ -503,3 +503,154 @@ def test_rls_maintenance_windows_and_patch_deployments_isolation() -> None:
         conn.execute(text("DELETE FROM maintenance_windows WHERE id IN (:a, :b)"), {"a": win_a, "b": win_b})
         conn.execute(text("DELETE FROM users WHERE id = :id"), {"id": user})
         conn.execute(text("DELETE FROM tenants WHERE id IN (:a, :b)"), {"a": tenant_a, "b": tenant_b})
+
+
+def test_rls_network_monitoring_isolation() -> None:
+    """S7.1: credentials, probes, network devices, samples and network alerts."""
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    ids = {k: {"a": str(uuid.uuid4()), "b": str(uuid.uuid4())}
+           for k in ("tenant", "site", "dev", "cred", "probe", "nd", "sample", "alert")}
+
+    def row(kind: str, side: str) -> str:
+        return ids[kind][side]
+
+    with migrator.begin() as conn:
+        for side in ("a", "b"):
+            tid = row("tenant", side)
+            conn.execute(
+                text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, 'Net RLS')"),
+                {"id": tid, "slug": f"net-rls-{side}-{tid[:8]}"},
+            )
+            conn.execute(
+                text("INSERT INTO sites (id, tenant_id, code, name) VALUES (:id, :tid, 'NET', 'Red')"),
+                {"id": row("site", side), "tid": tid},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO devices (id, tenant_id, site_id, hostname, os_family, public_key_ed25519, key_fingerprint) "
+                    "VALUES (:id, :tid, :sid, 'PROBE', 'windows', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', :fp)"
+                ),
+                {"id": row("dev", side), "tid": tid, "sid": row("site", side),
+                 "fp": uuid.uuid4().hex + uuid.uuid4().hex},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO network_credentials (id, tenant_id, name, snmp_version, secret_encrypted) "
+                    "VALUES (:id, :tid, 'cred', 'v2c', '\\x00')"
+                ),
+                {"id": row("cred", side), "tid": tid},
+            )
+            conn.execute(
+                text("INSERT INTO network_probes (id, tenant_id, device_id, site_id) VALUES (:id, :tid, :did, :sid)"),
+                {"id": row("probe", side), "tid": tid, "did": row("dev", side), "sid": row("site", side)},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO network_devices (id, tenant_id, site_id, name, address, kind, credential_id, probe_id) "
+                    "VALUES (:id, :tid, :sid, 'sw', '10.0.0.1', 'switch', :cid, :pid)"
+                ),
+                {"id": row("nd", side), "tid": tid, "sid": row("site", side),
+                 "cid": row("cred", side), "pid": row("probe", side)},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO network_samples (id, tenant_id, network_device_id, probe_id, collected_at, reachable) "
+                    "VALUES (:id, :tid, :nd, :pid, now(), true)"
+                ),
+                {"id": row("sample", side), "tid": tid, "nd": row("nd", side), "pid": row("probe", side)},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO alerts (id, tenant_id, network_device_id, metric_name, severity, status, title, "
+                    "message, metric_value, threshold_value) "
+                    "VALUES (:id, :tid, :nd, 'network_down', 'critical', 'open', 'Caído', '', 0, 0)"
+                ),
+                {"id": row("alert", side), "tid": tid, "nd": row("nd", side)},
+            )
+
+    tables = {
+        "network_credentials": "cred",
+        "network_probes": "probe",
+        "network_devices": "nd",
+        "network_samples": "sample",
+        "alerts": "alert",
+    }
+
+    # Fail-closed without tenant context
+    with app_engine.begin() as conn:
+        for table in tables:
+            assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 0  # noqa: S608
+
+    # Tenant A sees only its own rows
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": row("tenant", "a")})
+        for table, kind in tables.items():
+            rows = [str(r[0]) for r in conn.execute(text(f"SELECT id FROM {table}")).all()]  # noqa: S608
+            assert rows == [row(kind, "a")], table
+
+    # Tenant A cannot move a row to tenant B (WITH CHECK)
+    for table, kind in tables.items():
+        with pytest.raises(ProgrammingError), app_engine.begin() as conn:
+            conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+            conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": row("tenant", "a")})
+            conn.execute(
+                text(f"UPDATE {table} SET tenant_id = :other WHERE id = :id"),  # noqa: S608
+                {"other": row("tenant", "b"), "id": row(kind, "a")},
+            )
+
+    # Cross-tenant links are impossible (composite FKs). spare_b is a tenant-B
+    # device that is not a probe yet, so only the composite FK can reject it.
+    spare_b = str(uuid.uuid4())
+    with migrator.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO devices (id, tenant_id, hostname, os_family, public_key_ed25519, key_fingerprint) "
+                "VALUES (:id, :tid, 'SPARE', 'windows', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', :fp)"
+            ),
+            {"id": spare_b, "tid": row("tenant", "b"), "fp": uuid.uuid4().hex + uuid.uuid4().hex},
+        )
+    cross = [
+        "INSERT INTO network_probes (id, tenant_id, device_id, site_id) VALUES (:id, :ta, :spare_b, :site_a)",
+        "INSERT INTO network_devices (id, tenant_id, site_id, name, address, kind, credential_id) "
+        "VALUES (:id, :ta, :site_a, 'x', '10.9.9.9', 'switch', :cred_b)",
+        "INSERT INTO network_devices (id, tenant_id, site_id, name, address, kind, probe_id) "
+        "VALUES (:id, :ta, :site_a, 'x', '10.9.9.8', 'switch', :probe_b)",
+        "INSERT INTO network_samples (id, tenant_id, network_device_id, probe_id, collected_at, reachable) "
+        "VALUES (:id, :ta, :nd_b, :probe_a, now(), true)",
+        "INSERT INTO alerts (id, tenant_id, network_device_id, metric_name, severity, status, title, message, "
+        "metric_value, threshold_value) VALUES (:id, :ta, :nd_b, 'network_down', 'critical', 'open', 'x', '', 0, 0)",
+    ]
+    params = {
+        "ta": row("tenant", "a"), "site_a": row("site", "a"), "probe_a": row("probe", "a"),
+        "spare_b": spare_b, "cred_b": row("cred", "b"), "probe_b": row("probe", "b"), "nd_b": row("nd", "b"),
+    }
+    for sql in cross:
+        with pytest.raises(IntegrityError), migrator.begin() as conn:
+            conn.execute(text(sql), {"id": str(uuid.uuid4()), **params})
+
+    # An alert must have exactly one subject
+    for subject in ({"did": row("dev", "a"), "nd": row("nd", "a")}, {"did": None, "nd": None}):
+        with pytest.raises(IntegrityError), migrator.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO alerts (id, tenant_id, device_id, network_device_id, metric_name, severity, status, "
+                    "title, message, metric_value, threshold_value) "
+                    "VALUES (:id, :ta, :did, :nd, 'x', 'warning', 'open', 'x', '', 0, 0)"
+                ),
+                {"id": str(uuid.uuid4()), "ta": row("tenant", "a"), **subject},
+            )
+
+    with migrator.begin() as conn:
+        conn.execute(text("DELETE FROM devices WHERE id = :id"), {"id": spare_b})
+        for side in ("a", "b"):
+            conn.execute(text("DELETE FROM alerts WHERE id = :id"), {"id": row("alert", side)})
+            conn.execute(text("DELETE FROM network_devices WHERE id = :id"), {"id": row("nd", side)})
+            conn.execute(text("DELETE FROM network_probes WHERE id = :id"), {"id": row("probe", side)})
+            conn.execute(text("DELETE FROM network_credentials WHERE id = :id"), {"id": row("cred", side)})
+            conn.execute(text("DELETE FROM devices WHERE id = :id"), {"id": row("dev", side)})
+            conn.execute(text("DELETE FROM sites WHERE id = :id"), {"id": row("site", side)})
+            conn.execute(text("DELETE FROM tenants WHERE id = :id"), {"id": row("tenant", side)})

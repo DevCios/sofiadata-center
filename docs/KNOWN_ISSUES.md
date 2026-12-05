@@ -63,3 +63,13 @@ Conforme a la regla de honestidad operativa de `sofia-data-engineering`, las sig
 | `S6-005` | **Media** | Instalación de Windows Update y reinicio sin probar en un Windows real (COM bajo `LocalSystem`, duración, diálogo de aviso, `shutdown.exe`). | Desplegar un parche de definiciones con ventana abierta en el equipo de pruebas con el agente 0.6.0. |
 | `S6-007` | ~~Media~~ **Resuelto** | El E2E no tenía configuración ni job de CI y dependía del secreto TOTP del administrador real. Ahora usa `tests/e2e/playwright.config.ts`, un stack desechable (`docker-compose.e2e.yml`) con superadmin de prueba y `.github/workflows/ci-e2e.yml`. Ejecutado en local el 2026-12-05: 2/2. | Confirmar el primer run en GitHub Actions. |
 | `S6-006` | **Baja** | Si el usuario pospone el reinicio, no se reprograma: el equipo queda `reboot_pending` hasta un nuevo despliegue o un reinicio manual. | Valorar en S6.4 un reintento dentro de la misma ventana. |
+
+## 6. Etapa 7 — Sprint S7.1 (2026-12-05)
+
+| ID | Severidad | Descripción | Acción |
+| :--- | :--- | :--- | :--- |
+| `S7-001` | **Media** | La sonda no se ha probado en un Windows real ni contra un equipo SNMP físico. El ICMP de Windows (`IcmpSendEcho` de `iphlpapi.dll`) solo está compilado y revisado, no ejecutado. SNMP v2c y v3 authPriv sí se probaron contra net-snmp 5.9.4 en contenedor. | Designar como sonda el equipo de pruebas con el agente 0.7.0 y añadir un router, switch o impresora de su red. |
+| `S7-002` | **Baja** | En Linux y macOS el agente no hace ICMP (sin sockets raw ni privilegios). Un equipo de red sin credencial SNMP sondeado desde una sonda no Windows aparece siempre caído. | Usar sondas Windows (lo previsto en ADR-0009) o asignar credencial SNMP. Valorar ICMP sin privilegios en Linux si se necesitan sondas Linux. |
+| `S7-003` | **Baja** | ICMP solo IPv4. Los equipos con dirección IPv6 dependen de SNMP. | Añadir `Icmp6SendEcho2` si aparece la necesidad. |
+| `S7-004` | **Media** | `network_samples` no tiene retención: crece una fila por equipo y sondeo (con 60 s, unas 1 440 filas al día por equipo). | Retención y purga en S7.6, junto con las métricas de endpoints. |
+| `S7-005` | **Baja** | El tráfico por interfaz se guarda como contadores del último sondeo; no se calculan tasas (bps) ni hay alertas de umbral de tráfico o errores. Las alertas de S7.1 son: equipo caído, consumible bajo y UPS en batería. | Calcular tasas por diferencia de contadores en S7.3 (reportes) si se requieren. |

@@ -6,6 +6,20 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — 2026-12-05 (Etapa 7, Sprint S7.1)
+- Monitoreo de red con el agente como sonda (ADR-0009): credenciales SNMP v2c/v3 cifradas (Fernet, `NETWORK_CREDENTIALS_KEY`), sondas por sucursal, equipos de red (router, switch, firewall, punto de acceso, impresora, UPS), muestras, disponibilidad 24 h y alertas (caído tras 2 fallos, consumible bajo ≤15 %/≤5 %, UPS en batería) con autorresolución. Migración `0009` con RLS; permisos `network:read` y `network:write`.
+- API del agente: `POST /agent/network/config` (etag, sin secretos si no hay cambios) y `POST /agent/network/samples` (hasta 500 por envío). El heartbeat indica `network_probe`, así que solo las sondas piden configuración.
+- Agente 0.7.0: paquete `netprobe` (ICMP en Windows con `IcmpSendEcho`, SNMP de solo lectura con `gosnmp` y OIDs fijos, 16 sondeos en paralelo) en un bucle propio que no bloquea el heartbeat.
+- Consola: sección **Red** (equipos con estado y detalle de interfaces, consumibles, UPS y latencia 24 h; sondas; credenciales de solo escritura). En Dispositivos se puede asignar sucursal a un equipo y al token de enrolamiento.
+- Pruebas: `go test` con sesiones SNMP simuladas, carga de 200 objetivos, integración contra net-snmp real (`tests/fixtures/snmpd`), RLS live de las tablas de red y E2E `stage7-network.spec.ts` con el binario real del agente.
+
+### Fixed — 2026-12-05 (S7.1)
+- La migración `0009` fallaba al crear las tablas (helper `_uuid` sin argumentos posicionales); detectado al ejecutarla contra PostgreSQL 16.
+
+### Added — 2026-12-05 (Etapa 7, planificación)
+- Plan de la Etapa 7 (`docs/development/stage-7-plan.md`) y ADR-0009 (Propuesto): monitoreo de red con el agente como sonda SNMP/ICMP de solo lectura.
+- Etapa 6 cerrada con pendientes declarados en Windows real (criterios 2 y 5).
+
 ### Added — 2026-12-05 (E2E reproducible)
 - `tests/e2e/playwright.config.ts`, `package.json` y `tsconfig.json` propios; `docker-compose.e2e.yml` levanta un stack desechable con superadmin de prueba; job `.github/workflows/ci-e2e.yml` con secretos generados en cada run.
 - Helpers E2E: guardan el secreto MFA enrolado y no reutilizan un código TOTP (la API acepta cada código una vez).

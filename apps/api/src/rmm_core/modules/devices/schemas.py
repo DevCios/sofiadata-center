@@ -73,6 +73,9 @@ class AgentHeartbeatResponse(BaseModel):
     status: str = "ok"
     server_time: datetime
     next_heartbeat_seconds: int = 30
+    # True when this device is an enabled network probe (ADR-0009); only then
+    # does the agent ask for its network configuration.
+    network_probe: bool = False
 
 
 class DeviceUpdate(BaseModel):

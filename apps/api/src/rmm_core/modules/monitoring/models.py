@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -88,13 +89,27 @@ class Alert(Base, TimestampMixin):
             name="fk_alerts_device_tenant",
             ondelete="CASCADE",
         ),
+        # S7.1: an alert belongs to an enrolled device or to a network device, never both.
+        ForeignKeyConstraint(
+            ["network_device_id", "tenant_id"],
+            ["network_devices.id", "network_devices.tenant_id"],
+            name="fk_alerts_network_device_tenant",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "(device_id IS NULL) <> (network_device_id IS NULL)",
+            name="ck_alerts_single_subject",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid7)
     tenant_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True
     )
-    device_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), nullable=False, index=True)
+    device_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True, index=True)
+    network_device_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True, index=True
+    )
     metric_name: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     severity: Mapped[str] = mapped_column(String(16), nullable=False, default="warning")
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="open", index=True)

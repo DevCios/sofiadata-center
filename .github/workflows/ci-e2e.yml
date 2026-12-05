@@ -37,6 +37,18 @@ jobs:
           $COMPOSE exec -T api alembic upgrade head
           $COMPOSE exec -T api python -m rmm_core.cli.seed
 
+      # Stage 7: the real agent (Linux build) acts as network probe against a
+      # disposable net-snmp daemon on nginx's network.
+      - name: Build agent and start SNMP simulator
+        run: |
+          docker run --rm -v "$PWD/agent:/src" -w /src -e CGO_ENABLED=0 golang:1.24-alpine \
+            go build -trimpath -o /src/endpoint-agent-linux ./cmd/endpoint-agent
+          mkdir -p tests/e2e/.bin && mv agent/endpoint-agent-linux tests/e2e/.bin/endpoint-agent
+          docker run -d --name snmpd-e2e --network sofia-e2e_edge_net \
+            -v "$PWD/tests/fixtures/snmpd/snmpd.sh:/snmpd.sh:ro" alpine:3.20 sh /snmpd.sh
+          for i in $(seq 1 30); do docker logs snmpd-e2e 2>&1 | grep -q NET-SNMP && break; sleep 2; done
+          echo "E2E_SNMP_TARGET=$(docker inspect -f '{{(index .NetworkSettings.Networks "sofia-e2e_edge_net").IPAddress}}' snmpd-e2e)" >> "$GITHUB_ENV"
+
       - name: Run Playwright
         run: |
           docker run --rm --ipc=host \
@@ -44,6 +56,8 @@ jobs:
             -v "$PWD/tests/e2e:/e2e" -w /e2e \
             -e E2E_ADMIN_EMAIL=e2e-admin@example.com \
             -e E2E_ADMIN_PASSWORD \
+            -e E2E_AGENT_BIN=/e2e/.bin/endpoint-agent \
+            -e E2E_SNMP_TARGET \
             mcr.microsoft.com/playwright:v1.49.1-noble \
             sh -c "npm ci --no-audit --no-fund && npx tsc --noEmit && npx playwright test"
 
@@ -63,4 +77,6 @@ jobs:
 
       - name: Tear down
         if: always()
-        run: $COMPOSE down -v
+        run: |
+          docker rm -f snmpd-e2e || true
+          $COMPOSE down -v

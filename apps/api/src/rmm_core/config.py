@@ -66,6 +66,8 @@ class Settings(BaseSettings):
         alias="MFA_ENCRYPTION_KEY",
     )
     job_signing_private_key: str = Field(default="", alias="JOB_SIGNING_PRIVATE_KEY")
+    # Fernet key for SNMP credentials (ADR-0009); separate from the MFA key.
+    network_credentials_key: str = Field(default="", alias="NETWORK_CREDENTIALS_KEY")
     cookie_secure: bool = Field(default=False, alias="COOKIE_SECURE")
 
     # Login brute-force protection
@@ -89,6 +91,10 @@ class Settings(BaseSettings):
             Fernet(self.mfa_encryption_key.strip().encode())
         except ValueError:
             problems.append("MFA_ENCRYPTION_KEY debe ser una clave Fernet válida")
+        try:
+            Fernet(self.network_credentials_key.strip().encode())
+        except ValueError:
+            problems.append("NETWORK_CREDENTIALS_KEY debe ser una clave Fernet válida")
         if not self.cookie_secure:
             problems.append("COOKIE_SECURE debe ser true")
         if problems:

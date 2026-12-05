@@ -162,7 +162,8 @@ export interface EnrollmentTokenCreatedItem {
 export interface AlertItem {
   id: string;
   tenant_id: string;
-  device_id: string;
+  device_id: string | null;
+  network_device_id: string | null;
   metric_name: string;
   severity: "warning" | "critical";
   status: "open" | "acknowledged" | "resolved";
@@ -428,4 +429,106 @@ export interface ComplianceReport {
   counts: Record<ComplianceStatus, number>;
   sites: ComplianceSiteSummary[];
   devices: ComplianceDevice[];
+}
+
+export type NetworkKind = "router" | "switch" | "firewall" | "access_point" | "printer" | "ups" | "other";
+export type NetworkEffectiveStatus = "up" | "down" | "unknown" | "no_probe" | "disabled";
+
+export interface NetworkCredential {
+  id: string;
+  tenant_id: string;
+  name: string;
+  snmp_version: "v2c" | "v3";
+  username: string;
+  security_level: string;
+  auth_protocol: string;
+  priv_protocol: string;
+  created_at: string;
+  updated_at: string;
+  device_count: number;
+}
+
+export interface NetworkProbe {
+  id: string;
+  tenant_id: string;
+  device_id: string;
+  hostname: string;
+  site_id: string;
+  site_name: string | null;
+  enabled: boolean;
+  agent_version: string;
+  supported: boolean;
+  device_status: string;
+  last_seen_at: string | null;
+  target_count: number;
+  created_at: string;
+}
+
+export interface NetworkDevice {
+  id: string;
+  tenant_id: string;
+  site_id: string;
+  site_name: string | null;
+  name: string;
+  address: string;
+  kind: NetworkKind;
+  credential_id: string | null;
+  credential_name: string | null;
+  probe_id: string | null;
+  probe_hostname: string | null;
+  poll_interval_seconds: number;
+  enabled: boolean;
+  status: string;
+  effective_status: NetworkEffectiveStatus;
+  last_polled_at: string | null;
+  last_up_at: string | null;
+  latency_ms: number | null;
+  sys_name: string;
+  uptime_seconds: number | null;
+  open_alerts: number;
+  created_at: string;
+}
+
+export interface NetworkInterface {
+  index: number;
+  name: string;
+  oper_status: string;
+  admin_status: string;
+  speed_bps: number;
+  in_octets: number;
+  out_octets: number;
+  in_errors: number;
+  out_errors: number;
+}
+
+export interface NetworkSupply {
+  description: string;
+  level_percent: number | null;
+}
+
+export interface NetworkUps {
+  on_battery?: boolean | null;
+  charge_percent?: number | null;
+  runtime_minutes?: number | null;
+  battery_status?: string;
+}
+
+export interface NetworkDeviceDetail extends NetworkDevice {
+  sys_descr: string;
+  interfaces: NetworkInterface[];
+  supplies: NetworkSupply[];
+  ups: NetworkUps;
+  last_error: string | null;
+  availability_24h: number | null;
+}
+
+export interface NetworkSample {
+  collected_at: string;
+  reachable: boolean;
+  latency_ms: number | null;
+  snmp_ok: boolean;
+  interfaces_up: number;
+  interfaces_down: number;
+  in_errors: number;
+  out_errors: number;
 }
