@@ -47,6 +47,14 @@ celery_app.conf.update(
             "task": "rmm_core.automation.promote_due_scheduled_jobs",
             "schedule": 30.0,
         },
+        "ticket-sla-sweep": {
+            "task": "rmm_core.tickets.sla_sweep",
+            "schedule": 60.0,
+        },
+        "tickets-from-critical-alerts": {
+            "task": "rmm_core.tickets.auto_tickets_for_alerts",
+            "schedule": 60.0,
+        },
     },
-    imports=("rmm_core.modules.devices.tasks", "rmm_core.modules.automation.tasks"),
+    imports=("rmm_core.modules.devices.tasks", "rmm_core.modules.automation.tasks", "rmm_core.modules.tickets.tasks"),
 )

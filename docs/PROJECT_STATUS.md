@@ -3,7 +3,7 @@
 - **Última actualización:** 2026-12-05
 - **Etapa activa:** Etapa 7 — Gestión Avanzada (`IN_PROGRESS`; iniciada por el usuario el 2026-12-05)
 - **Plan de etapa:** [stage-7-plan.md](./development/stage-7-plan.md) · [ADR-0009](./adr/ADR-0009-network-monitoring-agent-probe.md) **Aceptado**
-- **Sprint actual:** S7.1 (monitoreo de red) implementado y verificado con un agente SNMP real en contenedor; falta probar la sonda en un Windows real con un equipo SNMP de la red. Plan y ADR-0009 aprobados el 2026-12-05.
+- **Sprint actual:** S7.2 (Service Desk) implementado y verificado (pytest, RLS live, E2E 4/4). S7.1 sigue pendiente de probarse en un Windows real (`S7-001`). Plan y ADR-0009 aprobados el 2026-12-05.
 - **Estado de Etapa 6:** `COMPLETED` con pendientes declarados: WinGet y parches en Windows real, `S6-004` y `S6-005`. Ver el [informe de cierre](./development/stage-6-closure-report.md).
 - **Estado de Etapa 5:** `COMPLETED` *(cierre aprobado por el usuario el 2026-12-04; ver [informe de cierre](./development/stage-5-closure-report.md))*
 - **Skill maestro activo:** `sofia-data-engineering`
@@ -21,7 +21,7 @@
 | **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`914cb52`). |
 | **5** | Automation Engine | `COMPLETED` | S5.1–S5.4 (Cerrados) | Aprobada por el usuario el 2026-12-04 (`c5b4d3f`). ADR-0007 sigue Propuesto. [Informe de cierre](./development/stage-5-closure-report.md). |
 | **6** | Software y Patch Management | `COMPLETED` | S6.1–S6.4 (Cerrados) | S6.1: inventario de software y Windows Update. S6.2: catálogo y despliegues WinGet (agente 0.5.0, migración `0007`). S6.3: despliegues de parches por KB/clasificación y sucursal, ventanas de mantenimiento y reinicio con aviso (agente 0.6.0, migración `0008`). S6.4: informe de cumplimiento por empresa/sucursal/equipo con CSV. Inventario verificado en Windows real; WinGet y parches pendientes de Windows real. Cerrada el 2026-12-05 al autorizar la Etapa 7, con los criterios 2 y 5 pendientes de Windows real. [Informe de cierre](./development/stage-6-closure-report.md). |
-| **7** | Gestión avanzada | `IN_PROGRESS` | S7.1 (Implementado) | [Plan](./development/stage-7-plan.md): S7.1 red (SNMP con el agente 0.7.0 como sonda, ADR-0009 Aceptado, migración `0009`), S7.2 tickets/SLA, S7.3 reportes, S7.4 activos, S7.5 Ansible, S7.6 SRE. |
+| **7** | Gestión avanzada | `IN_PROGRESS` | S7.1 y S7.2 (Implementados) | [Plan](./development/stage-7-plan.md): S7.1 red (SNMP con el agente 0.7.0 como sonda, ADR-0009 Aceptado, migración `0009`), S7.2 tickets/SLA (migración `0010`), S7.3 reportes, S7.4 activos, S7.5 Ansible, S7.6 SRE. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |
 
 ---
@@ -139,4 +139,40 @@ Monitoreo de red con el agente como sonda ([ADR-0009](./adr/ADR-0009-network-mon
 - **No verificado:** sonda en un Windows real (ICMP de Windows y SNMP contra un equipo físico, `S7-001`); CI de GitHub (el job E2E ahora compila el agente y arranca net-snmp).
 - Pendientes conocidos: `S7-001` a `S7-005` en [KNOWN_ISSUES](./KNOWN_ISSUES.md).
 
-> **Próximo paso:** probar la sonda en el equipo Windows de pruebas (agente 0.7.0) con un router, switch o impresora de su red. Después, con aprobación, S7.2 (Service Desk).
+> S7.1: falta probar la sonda en un Windows real (`S7-001`).
+
+## Etapa 7 — Sprint S7.2 (2026-12-05)
+
+Service Desk con SLA en calendario laboral, escalado y tickets desde alertas.
+
+- **Backend** (módulo `tickets`, migración `0010` con RLS en `service_desk_settings`, `tickets` y `ticket_events`):
+  - tickets con número correlativo por empresa, prioridad (baja, media, alta, crítica), estado, solicitante, sucursal y equipo o equipo de red;
+  - transiciones validadas: nuevo → en curso, en espera o resuelto; resuelto → reabierto o cerrado; cerrado es final;
+  - "En espera" detiene el SLA y al reanudar desplaza los vencimientos por el tiempo laboral pausado; pasar a "En curso", pausar, resolver o responder con un comentario cuenta como primera respuesta (las notas internas no);
+  - asignación solo a administradores y técnicos de la empresa o a usuarios de plataforma; un técnico restringido por sucursal solo ve y crea tickets de sus sucursales;
+  - SLA por empresa: huso IANA, días y horario laborables, feriados, y objetivos de respuesta y resolución por prioridad en horario laboral o 24x7 (crítica 24x7 por defecto);
+  - Celery Beat cada 60 s: `ticket-sla-sweep` marca incumplimientos, sube el nivel de escalado y asigna el responsable configurado; `tickets-from-critical-alerts` abre tickets de alertas críticas nuevas si la empresa lo activa;
+  - ticket desde una alerta (uno por alerta; prioridad alta, o crítica si la alerta lo es), con sucursal y equipo heredados;
+  - borrar un equipo o una alerta conserva el ticket y solo limpia el vínculo (`ON DELETE SET NULL (columna)` de PostgreSQL 15+);
+  - permisos `tickets:read` (todos los roles de empresa), `tickets:write` (técnico, operador y administrador de empresa) y `tickets:manage` (operador y administrador de empresa); auditoría de cada alta, cambio, comentario, ajuste e incumplimiento.
+- **Consola:**
+  - sección **Mesa de ayuda**: resumen, lista con filtros (estado, prioridad, asignado, SLA vencido, búsqueda por número o título) e indicador de SLA, creación, detalle con historial, comentarios y notas internas, y cambio de estado, prioridad y asignación;
+  - configuración del SLA;
+  - botón **Crear ticket** en las alertas;
+  - al abrir "Monitoreo y Alertas" se refrescan las alertas.
+- **Verificado:**
+  - backend: `pytest tests` 48/48 (incluye `test_business_time.py` con fines de semana, feriados, fuera de horario, horario de verano de Nueva York y 24x7, y `test_tickets.py` con flujo, pausa, alcance por sucursal, aislamiento, ajustes, alertas, automatización y barrido SLA), `ruff`, `mypy` (98 archivos), `bandit`;
+  - RLS live 10/10 en PostgreSQL 16 con migraciones arriba, abajo y arriba;
+  - consola: `lint`, `tsc`, `next build`;
+  - E2E Playwright 4/4 en el stack desechable. La spec de S7.2 (`stage7-tickets.spec.ts`) cubre configuración del SLA, agente simulado con CPU y disco altos, ticket desde la alerta de aviso, ticket automático de la alerta crítica creado por Celery Beat, y un ticket manual con asignación, nota interna, respuesta, pausa, reanudación, cambio de prioridad, resolución y cierre.
+- **Corregido durante la verificación:**
+  - con PostgreSQL, crear o modificar un ticket respondía 404: el contexto RLS es local a la transacción y la respuesta se leía después del `commit`. Ahora se lee antes. Las pruebas unitarias (SQLite) no podían detectarlo; la E2E sí;
+  - la configuración del SLA se reiniciaba al guardar y no mostraba la confirmación;
+  - el stack E2E (local y CI) no arrancaba el worker de Celery ni Beat; ahora sí.
+- **No verificado:**
+  - escalado y vencimientos con tiempo real transcurrido: el barrido se probó en pytest con un reloj adelantado, no esperando horas en el stack;
+  - el worker registró 2 trazas de error en la pasada E2E que no se revisaron antes de desmontar el stack. La causa probable es el primer ciclo de Beat antes de crear las tablas, pero no está confirmada;
+  - CI de GitHub.
+- Pendientes conocidos: `S7-006` a `S7-012` en [KNOWN_ISSUES](./KNOWN_ISSUES.md) (adjuntos, notificaciones, crédito de pausa al cambiar prioridad, entre otros).
+
+> **Próximo paso:** con aprobación, S7.3 (reportes). Sigue pendiente probar la sonda de S7.1 en un Windows real (`S7-001`).

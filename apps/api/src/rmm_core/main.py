@@ -25,6 +25,7 @@ from rmm_core.modules.roles.router import router as roles_router
 from rmm_core.modules.sites.router import router as sites_router
 from rmm_core.modules.software.router import router as software_router
 from rmm_core.modules.tenants.router import router as tenants_router
+from rmm_core.modules.tickets.router import router as tickets_router
 from rmm_core.modules.users.router import router as users_router
 from rmm_core.shared.db import check_database_ready, get_db
 from rmm_core.shared.errors import correlation_id_var, register_exception_handlers
@@ -121,6 +122,7 @@ def create_app() -> FastAPI:
     app.include_router(automation_router, prefix=api_prefix)
     app.include_router(software_router, prefix=api_prefix)
     app.include_router(network_router, prefix=api_prefix)
+    app.include_router(tickets_router, prefix=api_prefix)
 
     return app
 

@@ -6,6 +6,36 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — 2026-12-05 (Etapa 7, Sprint S7.2)
+- Service Desk (módulo `tickets`, migración `0010` con RLS en `service_desk_settings`, `tickets` y `ticket_events`):
+  - tickets por empresa con número correlativo, prioridad, estado, solicitante, sucursal y equipo o equipo de red;
+  - asignación a técnicos y administradores (de la empresa o de plataforma), comentarios, notas internas e historial completo;
+  - estados con transiciones validadas; "En espera" detiene el reloj del SLA y al reanudar los vencimientos se desplazan;
+  - auditoría de cada alta, cambio, comentario y ajuste.
+- SLA con calendario laboral por empresa: huso horario IANA, días y horario laborables, y feriados. Cada prioridad tiene objetivos de respuesta y resolución en horario laboral o 24x7; por defecto, crítica es 24x7. El cálculo (`shared/business_time.py`) resuelve cambios de horario de verano.
+- Celery Beat cada 60 s:
+  - `ticket-sla-sweep` marca los incumplimientos y escala: sube el nivel y asigna el responsable de escalado configurado;
+  - `tickets-from-critical-alerts` abre tickets de alertas críticas nuevas si la empresa lo activó.
+- Ticket desde una alerta (`POST /tickets/from-alert/{id}`, uno por alerta). Permisos nuevos `tickets:read`, `tickets:write` y `tickets:manage`.
+- Consola:
+  - sección **Mesa de ayuda**: resumen, lista con filtros e indicador de SLA, creación, detalle con historial, comentarios, estado, prioridad y asignación, y configuración del SLA;
+  - botón **Crear ticket** en las alertas.
+- Pruebas:
+  - `test_business_time.py` (fines de semana, feriados, fuera de horario, horario de verano de Nueva York, 24x7);
+  - `test_tickets.py`;
+  - RLS live de las tablas nuevas, incluido `ON DELETE SET NULL (columna)`;
+  - E2E `stage7-tickets.spec.ts`.
+
+### Fixed — 2026-12-05 (S7.2)
+- Con PostgreSQL, las respuestas de crear o modificar un ticket se leían después del `commit`, sin el contexto RLS (local a la transacción), y devolvían 404. Ahora se leen antes de confirmar.
+- La configuración del SLA en la consola se reiniciaba al guardar y no mostraba la confirmación.
+- El stack E2E (script y `ci-e2e.yml`) no arrancaba el worker de Celery ni Beat, así que ninguna tarea programada se probaba.
+
+### Changed — 2026-12-05 (S7.2)
+- Consola: al abrir "Monitoreo y Alertas" se vuelven a pedir las alertas y los equipos críticos.
+- `alerts` tiene la restricción única `(id, tenant_id)` para que los tickets la referencien con clave compuesta.
+- Consola: `Field`, `FormError` y `selectClass` pasan a `components/ui/primitives.tsx` y se comparten entre los paneles.
+
 ### Added — 2026-12-05 (Etapa 7, Sprint S7.1)
 - Monitoreo de red con el agente como sonda (ADR-0009): credenciales SNMP v2c/v3 cifradas (Fernet, `NETWORK_CREDENTIALS_KEY`), sondas por sucursal, equipos de red (router, switch, firewall, punto de acceso, impresora, UPS), muestras, disponibilidad 24 h y alertas (caído tras 2 fallos, consumible bajo ≤15 %/≤5 %, UPS en batería) con autorresolución. Migración `0009` con RLS; permisos `network:read` y `network:write`.
 - API del agente: `POST /agent/network/config` (etag, sin secretos si no hay cambios) y `POST /agent/network/samples` (hasta 500 por envío). El heartbeat indica `network_probe`, así que solo las sondas piden configuración.

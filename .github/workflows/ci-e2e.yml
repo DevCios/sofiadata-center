@@ -33,7 +33,8 @@ jobs:
 
       - name: Start disposable stack
         run: |
-          $COMPOSE up -d --build --wait nginx
+          # Celery worker and Beat run the scheduled tasks (S7.2 SLA sweep and alert tickets).
+          $COMPOSE up -d --build --wait nginx automation-worker scheduler
           $COMPOSE exec -T api alembic upgrade head
           $COMPOSE exec -T api python -m rmm_core.cli.seed
 

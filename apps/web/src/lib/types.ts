@@ -532,3 +532,88 @@ export interface NetworkSample {
   in_errors: number;
   out_errors: number;
 }
+
+// --- Service Desk (S7.2) ----------------------------------------------------------
+
+export type TicketPriority = "low" | "medium" | "high" | "critical";
+export type TicketStatus = "new" | "in_progress" | "on_hold" | "resolved" | "closed";
+
+export interface TicketItem {
+  id: string;
+  tenant_id: string;
+  number: number;
+  title: string;
+  priority: TicketPriority;
+  status: TicketStatus;
+  source: "manual" | "alert";
+  requester: string;
+  site_id: string | null;
+  site_name: string | null;
+  device_id: string | null;
+  device_name: string | null;
+  network_device_id: string | null;
+  network_device_name: string | null;
+  alert_id: string | null;
+  assignee_user_id: string | null;
+  assignee_name: string | null;
+  escalated_to_user_id: string | null;
+  escalation_level: number;
+  response_due_at: string;
+  resolution_due_at: string;
+  first_responded_at: string | null;
+  resolved_at: string | null;
+  closed_at: string | null;
+  sla_paused: boolean;
+  response_breached: boolean;
+  resolution_breached: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TicketEventItem {
+  id: string;
+  kind: string;
+  author_user_id: string | null;
+  author_name: string | null;
+  body: string;
+  data: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface TicketDetail extends TicketItem {
+  description: string;
+  alert_status: string | null;
+  events: TicketEventItem[];
+}
+
+export interface TicketSummary {
+  open: number;
+  unassigned: number;
+  breached: number;
+  by_priority: Record<TicketPriority, number>;
+  by_status: Record<string, number>;
+}
+
+export interface TicketAssignee {
+  user_id: string;
+  name: string;
+  email: string;
+  role_code: string;
+}
+
+export interface SlaTarget {
+  response_minutes: number;
+  resolution_minutes: number;
+  calendar: "business" | "24x7";
+}
+
+export interface ServiceDeskSettings {
+  timezone: string;
+  workdays: number[];
+  business_start: string;
+  business_end: string;
+  holidays: string[];
+  targets: Record<TicketPriority, SlaTarget>;
+  auto_ticket_critical_alerts: boolean;
+  escalation_user_id: string | null;
+}

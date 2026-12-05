@@ -51,6 +51,9 @@ SYSTEM_PERMISSIONS: tuple[PermissionSeed, ...] = (
     PermissionSeed("automation:approve", "automation", "Aprobar o rechazar tareas críticas y masivas de automatización"),
     PermissionSeed("network:read", "network", "Consultar dispositivos de red, sondas y su estado"),
     PermissionSeed("network:write", "network", "Gestionar dispositivos de red, sondas y credenciales SNMP"),
+    PermissionSeed("tickets:read", "tickets", "Consultar tickets del Service Desk y su SLA"),
+    PermissionSeed("tickets:write", "tickets", "Crear, asignar, comentar y cambiar el estado de tickets"),
+    PermissionSeed("tickets:manage", "tickets", "Configurar el calendario laboral, los SLA y la automatización del Service Desk"),
 )
 
 ALL_PERMISSION_CODES = tuple(p.code for p in SYSTEM_PERMISSIONS)
@@ -94,6 +97,9 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "automation:approve",
             "network:read",
             "network:write",
+            "tickets:read",
+            "tickets:write",
+            "tickets:manage",
         ),
     ),
     RoleSeed(
@@ -131,6 +137,9 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "automation:approve",
             "network:read",
             "network:write",
+            "tickets:read",
+            "tickets:write",
+            "tickets:manage",
         ),
     ),
     RoleSeed(
@@ -154,6 +163,8 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "automation:read",
             "automation:write",
             "network:read",
+            "tickets:read",
+            "tickets:write",
         ),
     ),
     RoleSeed(
@@ -171,6 +182,7 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "alerts:read",
             "automation:read",
             "network:read",
+            "tickets:read",
         ),
     ),
 )

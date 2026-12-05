@@ -14,6 +14,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
 )
@@ -100,6 +101,8 @@ class Alert(Base, TimestampMixin):
             "(device_id IS NULL) <> (network_device_id IS NULL)",
             name="ck_alerts_single_subject",
         ),
+        # S7.2: tickets reference alerts with a tenant-checked composite key.
+        UniqueConstraint("id", "tenant_id", name="uq_alerts_id_tenant"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid7)

@@ -19,6 +19,7 @@ from rmm_core.modules.roles.catalog import SYSTEM_PERMISSIONS, SYSTEM_ROLES
 from rmm_core.modules.roles.models import Permission, Role
 from rmm_core.modules.sites import models as _sites_models  # noqa: F401
 from rmm_core.modules.tenants import models as _tenants_models  # noqa: F401
+from rmm_core.modules.tickets import models as _tickets_models  # noqa: F401
 from rmm_core.modules.users.models import User, UserMembership
 from rmm_core.shared.db import get_session_factory
 from rmm_core.shared.logging import configure_logging

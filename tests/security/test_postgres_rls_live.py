@@ -654,3 +654,117 @@ def test_rls_network_monitoring_isolation() -> None:
             conn.execute(text("DELETE FROM devices WHERE id = :id"), {"id": row("dev", side)})
             conn.execute(text("DELETE FROM sites WHERE id = :id"), {"id": row("site", side)})
             conn.execute(text("DELETE FROM tenants WHERE id = :id"), {"id": row("tenant", side)})
+
+
+def test_rls_service_desk_isolation() -> None:
+    """S7.2: service desk settings, tickets and their events."""
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    ids = {k: {"a": str(uuid.uuid4()), "b": str(uuid.uuid4())}
+           for k in ("tenant", "site", "dev", "alert", "settings", "ticket", "event")}
+
+    def row(kind: str, side: str) -> str:
+        return ids[kind][side]
+
+    insert_ticket = (
+        "INSERT INTO tickets (id, tenant_id, number, title, site_id, device_id, alert_id, "
+        "response_due_at, resolution_due_at) "
+        "VALUES (:id, :tid, :num, 'Caído', :sid, :did, :aid, now(), now() + interval '4 hours')"
+    )
+    with migrator.begin() as conn:
+        for side in ("a", "b"):
+            tid = row("tenant", side)
+            conn.execute(
+                text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, 'Desk RLS')"),
+                {"id": tid, "slug": f"desk-rls-{side}-{tid[:8]}"},
+            )
+            conn.execute(
+                text("INSERT INTO sites (id, tenant_id, code, name) VALUES (:id, :tid, 'SD', 'Mesa')"),
+                {"id": row("site", side), "tid": tid},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO devices (id, tenant_id, site_id, hostname, os_family, public_key_ed25519, key_fingerprint) "
+                    "VALUES (:id, :tid, :sid, 'PC', 'windows', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', :fp)"
+                ),
+                {"id": row("dev", side), "tid": tid, "sid": row("site", side),
+                 "fp": uuid.uuid4().hex + uuid.uuid4().hex},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO alerts (id, tenant_id, device_id, metric_name, severity, status, title, "
+                    "message, metric_value, threshold_value) "
+                    "VALUES (:id, :tid, :did, 'cpu_percent', 'critical', 'open', 'CPU', '', 99, 90)"
+                ),
+                {"id": row("alert", side), "tid": tid, "did": row("dev", side)},
+            )
+            conn.execute(
+                text("INSERT INTO service_desk_settings (id, tenant_id) VALUES (:id, :tid)"),
+                {"id": row("settings", side), "tid": tid},
+            )
+            conn.execute(
+                text(insert_ticket),
+                {"id": row("ticket", side), "tid": tid, "num": 1, "sid": row("site", side),
+                 "did": row("dev", side), "aid": row("alert", side)},
+            )
+            conn.execute(
+                text("INSERT INTO ticket_events (id, tenant_id, ticket_id, kind) VALUES (:id, :tid, :tk, 'created')"),
+                {"id": row("event", side), "tid": tid, "tk": row("ticket", side)},
+            )
+
+    tables = {"service_desk_settings": "settings", "tickets": "ticket", "ticket_events": "event"}
+
+    # Fail-closed without tenant context
+    with app_engine.begin() as conn:
+        for table in tables:
+            assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 0  # noqa: S608
+
+    # Tenant A sees only its own rows
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": row("tenant", "a")})
+        for table, kind in tables.items():
+            rows = [str(r[0]) for r in conn.execute(text(f"SELECT id FROM {table}")).all()]  # noqa: S608
+            assert rows == [row(kind, "a")], table
+
+    # Tenant A cannot move a row to tenant B (WITH CHECK)
+    for table, kind in tables.items():
+        with pytest.raises(ProgrammingError), app_engine.begin() as conn:
+            conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+            conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": row("tenant", "a")})
+            conn.execute(
+                text(f"UPDATE {table} SET tenant_id = :other WHERE id = :id"),  # noqa: S608
+                {"other": row("tenant", "b"), "id": row(kind, "a")},
+            )
+
+    # Cross-tenant links are impossible (composite FKs), and one ticket per alert.
+    ta = row("tenant", "a")
+    cross = [
+        (insert_ticket, {"tid": ta, "num": 90, "sid": row("site", "b"), "did": None, "aid": None}),
+        (insert_ticket, {"tid": ta, "num": 91, "sid": None, "did": row("dev", "b"), "aid": None}),
+        (insert_ticket, {"tid": ta, "num": 92, "sid": None, "did": None, "aid": row("alert", "b")}),
+        (insert_ticket, {"tid": ta, "num": 93, "sid": None, "did": None, "aid": row("alert", "a")}),
+        (insert_ticket, {"tid": ta, "num": 1, "sid": None, "did": None, "aid": None}),  # duplicate number
+        ("INSERT INTO ticket_events (id, tenant_id, ticket_id, kind) VALUES (:id, :tid, :tk, 'comment')",
+         {"tid": ta, "tk": row("ticket", "b")}),
+        ("INSERT INTO service_desk_settings (id, tenant_id) VALUES (:id, :tid)", {"tid": ta}),
+    ]
+    for sql, params in cross:
+        with pytest.raises(IntegrityError), migrator.begin() as conn:
+            conn.execute(text(sql), {"id": str(uuid.uuid4()), **params})
+
+    # Deleting the device or the alert keeps the ticket and only clears the link.
+    with migrator.begin() as conn:
+        conn.execute(text("DELETE FROM alerts WHERE id = :id"), {"id": row("alert", "a")})
+        conn.execute(text("DELETE FROM devices WHERE id = :id"), {"id": row("dev", "a")})
+        kept = conn.execute(
+            text("SELECT tenant_id, device_id, alert_id FROM tickets WHERE id = :id"), {"id": row("ticket", "a")}
+        ).one()
+        assert (str(kept[0]), kept[1], kept[2]) == (ta, None, None)
+        # Deleting a ticket removes its history.
+        conn.execute(text("DELETE FROM tickets WHERE id = :id"), {"id": row("ticket", "a")})
+        assert conn.execute(
+            text("SELECT count(*) FROM ticket_events WHERE ticket_id = :id"), {"id": row("ticket", "a")}
+        ).scalar_one() == 0

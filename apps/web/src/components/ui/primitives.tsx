@@ -140,3 +140,29 @@ export function AsyncState({
   }
   return <>{children}</>;
 }
+
+export const selectClass =
+  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600";
+
+export function FormError({ error }: { error: unknown }) {
+  const text = error instanceof Error ? error.message : null;
+  return text ? (
+    <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">
+      {text}
+    </p>
+  ) : null;
+}
+
+/** Label tied to its control by id, so the accessible name is the label only
+ * (a wrapping label would also include a select's option texts). */
+export function Field({ label, children }: { label: string; children: React.ReactElement<{ id?: string }> }) {
+  const id = React.useId();
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="block text-xs font-medium text-slate-600">
+        {label}
+      </label>
+      {React.cloneElement(children, { id })}
+    </div>
+  );
+}

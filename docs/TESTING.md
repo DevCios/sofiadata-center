@@ -61,6 +61,8 @@
 | **Stage 6 Software & Patches (2026-12-05)** | `pytest tests` + RLS live + `go test ./...` + consola `lint`/`tsc`/`next build` | `30 passed`, RLS `8 passed`; cumplimiento probado con técnico restringido por sucursal | `PASS` |
 | **Stage 7 S7.1 Red (2026-12-05)** | `pytest tests` + RLS live + `go test ./...` (incluida carga de 200 objetivos) + SNMP real contra net-snmp | `32 passed`, RLS `9 passed`; v2c y v3 authPriv contra net-snmp 5.9.4 | `PASS` |
 | **Stage 7 Playwright E2E (2026-12-05)** | `npx playwright test` con `E2E_AGENT_BIN` y `E2E_SNMP_TARGET` | `3 passed`; la spec de red usa el agente real (Linux) como sonda | `PASS` |
+| **Stage 7 S7.2 Service Desk (2026-12-05)** | `pytest tests` + RLS live (PostgreSQL 16, migraciones arriba/abajo/arriba) | `48 passed`, RLS `10 passed`; SLA con fines de semana, feriados, horario de verano y 24x7 | `PASS` |
+| **Stage 7 S7.2 Playwright E2E (2026-12-05)** | `npx playwright test` con worker de Celery y Beat en el stack | `4 passed`; ticket desde alerta, ticket automático por Beat y ciclo de vida completo | `PASS` |
 | **Stage 6 Playwright E2E (2026-12-05)** | `npx playwright test` en `tests/e2e` contra el stack desechable `sofia-e2e` (agente Windows simulado firmado) | `2 passed` (Etapa 1: login con enrolamiento MFA, empresa y auditoría; Etapa 6: cumplimiento, catálogo WinGet, ventana, despliegue de parches y bloqueo de autoaprobación) | `PASS` |
 
 ## 5. Cómo ejecutar el E2E de la consola (Playwright)
@@ -78,7 +80,7 @@ Pasos:
    ```bash
    export E2E_ADMIN_PASSWORD="<contraseña de prueba de 12+ caracteres>"
    COMPOSE="docker compose -p sofia-e2e -f docker-compose.yml -f docker-compose.e2e.yml"
-   $COMPOSE up -d --build --wait nginx
+   $COMPOSE up -d --build --wait nginx automation-worker scheduler  # worker y Beat: tareas programadas (S7.2)
    $COMPOSE exec -T api alembic upgrade head
    $COMPOSE exec -T api python -m rmm_core.cli.seed
    ```

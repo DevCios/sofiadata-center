@@ -73,3 +73,15 @@ Conforme a la regla de honestidad operativa de `sofia-data-engineering`, las sig
 | `S7-003` | **Baja** | ICMP solo IPv4. Los equipos con dirección IPv6 dependen de SNMP. | Añadir `Icmp6SendEcho2` si aparece la necesidad. |
 | `S7-004` | **Media** | `network_samples` no tiene retención: crece una fila por equipo y sondeo (con 60 s, unas 1 440 filas al día por equipo). | Retención y purga en S7.6, junto con las métricas de endpoints. |
 | `S7-005` | **Baja** | El tráfico por interfaz se guarda como contadores del último sondeo; no se calculan tasas (bps) ni hay alertas de umbral de tráfico o errores. Las alertas de S7.1 son: equipo caído, consumible bajo y UPS en batería. | Calcular tasas por diferencia de contadores en S7.3 (reportes) si se requieren. |
+
+## 7. Etapa 7 — Sprint S7.2 (2026-12-05)
+
+| ID | Severidad | Descripción | Acción |
+| :--- | :--- | :--- | :--- |
+| `S7-006` | **Media** | Los tickets no admiten adjuntos, aunque el plan de la etapa los incluía ("adjuntos acotados"). Hacen falta almacenamiento, límite de tamaño y tipos permitidos, y análisis antimalware. | Decidir el almacenamiento (volumen o S3 compatible) en un ADR antes de implementarlos. |
+| `S7-007` | **Baja** | Al cambiar la prioridad, los vencimientos se recalculan desde la apertura del ticket con los nuevos objetivos. El tiempo que el ticket pasó en espera antes del cambio no se vuelve a descontar, así que el nuevo vencimiento puede quedar antes de lo justo. Los incumplimientos ya marcados se mantienen. | Guardar los minutos de pausa acumulados y sumarlos al recalcular. |
+| `S7-008` | **Media** | No hay notificaciones (correo, Teams) de asignación, vencimiento ni escalado. El escalado sube el nivel, asigna `escalated_to_user_id`, y queda en el historial y la auditoría. En la consola se ve con el filtro "Solo SLA vencido" y el resumen. | Canal de notificaciones común para alertas y tickets en un sprint posterior. |
+| `S7-009` | **Baja** | El barrido de SLA y la creación automática de tickets corren con Celery Beat cada 60 s. Un incumplimiento o un ticket automático puede tardar hasta un minuto en aparecer. | Aceptado. |
+| `S7-010` | **Baja** | El calendario laboral (huso, horario y feriados) es por empresa. Una sucursal en otro huso horario usa el de la empresa. | Calendario por sucursal si algún cliente lo necesita. |
+| `S7-011` | **Baja** | El ticket y su alerta no se sincronizan: resolver la alerta no resuelve el ticket ni al revés. La consola muestra el estado de la alerta en el detalle del ticket. | Valorar una regla opcional de cierre conjunto. |
+| `S7-012` | **Baja** | Solo las alertas críticas abren tickets automáticos, y solo las que nacen después de activar la opción. No hay reglas por métrica, sucursal o equipo. | Reglas de automatización configurables si se piden. |

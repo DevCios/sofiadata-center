@@ -9,6 +9,7 @@ import {
   Building2,
   ClipboardList,
   LayoutDashboard,
+  LifeBuoy,
   LogOut,
   MapPin,
   Network,
@@ -34,6 +35,7 @@ import type {
   RemoteSessionItem,
   Site,
   Tenant,
+  TicketDetail,
   UserItem,
 } from "@/lib/types";
 import { AsyncState, Button, Card, Input, StatusBadge } from "@/components/ui/primitives";
@@ -42,6 +44,7 @@ import { SoftwareDeploymentsPanel } from "@/components/software/software-deploym
 import { PatchDeploymentsPanel } from "@/components/software/patch-deployments-panel";
 import { PatchCompliancePanel } from "@/components/software/patch-compliance-panel";
 import { NetworkPanel } from "@/components/network/network-panel";
+import { TicketsPanel } from "@/components/tickets/tickets-panel";
 
 type NavSection =
   | "dashboard"
@@ -51,6 +54,7 @@ type NavSection =
   | "monitoring"
   | "software"
   | "network"
+  | "tickets"
   | "remote"
   | "automation"
   | "users"
@@ -68,6 +72,7 @@ export default function ConsoleHomePage() {
     hasPermission,
   } = useAppContext();
   const [section, setSection] = useState<NavSection>("dashboard");
+  const [ticketFocus, setTicketFocus] = useState<string | null>(null);
   const [newTenantName, setNewTenantName] = useState("");
   const [newTenantSlug, setNewTenantSlug] = useState("");
   // Until the user edits the slug by hand, it follows the company name.
@@ -228,6 +233,23 @@ export default function ConsoleHomePage() {
       queryClient.invalidateQueries({ queryKey: ["alerts"] });
       queryClient.invalidateQueries({ queryKey: ["critical-devices"] });
       queryClient.invalidateQueries({ queryKey: ["audit"] });
+    },
+    onError: (err: Error) => setFormError(err.message),
+  });
+
+  const alertTicketMutation = useMutation({
+    mutationFn: (alertId: string) =>
+      apiRequest<TicketDetail>(`/tickets/from-alert/${alertId}`, {
+        method: "POST",
+        token: accessToken,
+        tenantId: activeTenantId,
+      }),
+    onSuccess: (ticket) => {
+      setFormError(null);
+      queryClient.invalidateQueries({ queryKey: ["tickets"] });
+      queryClient.invalidateQueries({ queryKey: ["ticket-summary"] });
+      setTicketFocus(ticket.id);
+      setSection("tickets");
     },
     onError: (err: Error) => setFormError(err.message),
   });
@@ -446,6 +468,7 @@ export default function ConsoleHomePage() {
     { id: "monitoring", label: "Monitoreo y Alertas", icon: <Activity className="h-4 w-4" /> },
     { id: "software", label: "Software y Parches", icon: <Package className="h-4 w-4" /> },
     { id: "network", label: "Red", icon: <Network className="h-4 w-4" /> },
+    { id: "tickets", label: "Mesa de ayuda", icon: <LifeBuoy className="h-4 w-4" /> },
     { id: "remote", label: "Acceso Remoto", icon: <Terminal className="h-4 w-4" /> },
     { id: "automation", label: "Automatización", icon: <Zap className="h-4 w-4" /> },
     { id: "users", label: "Usuarios y RBAC", icon: <Users className="h-4 w-4" /> },
@@ -469,7 +492,15 @@ export default function ConsoleHomePage() {
             <button
               key={item.id}
               type="button"
-              onClick={() => setSection(item.id)}
+              onClick={() => {
+                setTicketFocus(null);
+                setSection(item.id);
+                if (item.id === "monitoring") {
+                  // These queries live on the page, so opening the section shows fresh data.
+                  queryClient.invalidateQueries({ queryKey: ["alerts"] });
+                  queryClient.invalidateQueries({ queryKey: ["critical-devices"] });
+                }
+              }}
               className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
                 section === item.id
                   ? "bg-blue-600 text-white"
@@ -963,27 +994,38 @@ export default function ConsoleHomePage() {
                                 />
                               </td>
                               <td className="py-2.5">
-                                {hasPermission("alerts:manage") && a.status !== "resolved" && (
-                                  <div className="flex gap-2">
-                                    {a.status === "open" && (
+                                <div className="flex flex-wrap gap-2">
+                                  {hasPermission("tickets:write") && a.status !== "resolved" && (
+                                    <Button
+                                      variant="secondary"
+                                      disabled={alertTicketMutation.isPending}
+                                      onClick={() => alertTicketMutation.mutate(a.id)}
+                                    >
+                                      Crear ticket
+                                    </Button>
+                                  )}
+                                  {hasPermission("alerts:manage") && a.status !== "resolved" && (
+                                    <div className="flex gap-2">
+                                      {a.status === "open" && (
+                                        <Button
+                                          variant="secondary"
+                                          onClick={() =>
+                                            alertActionMutation.mutate({ id: a.id, action: "acknowledge" })
+                                          }
+                                        >
+                                          Reconocer
+                                        </Button>
+                                      )}
                                       <Button
-                                        variant="secondary"
                                         onClick={() =>
-                                          alertActionMutation.mutate({ id: a.id, action: "acknowledge" })
+                                          alertActionMutation.mutate({ id: a.id, action: "resolve" })
                                         }
                                       >
-                                        Reconocer
+                                        Resolver
                                       </Button>
-                                    )}
-                                    <Button
-                                      onClick={() =>
-                                        alertActionMutation.mutate({ id: a.id, action: "resolve" })
-                                      }
-                                    >
-                                      Resolver
-                                    </Button>
-                                  </div>
-                                )}
+                                    </div>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -1053,6 +1095,28 @@ export default function ConsoleHomePage() {
                 accessToken={accessToken}
                 tenantId={activeTenantId}
                 canWrite={hasPermission("network:write")}
+              />
+            ))}
+
+          {section === "tickets" &&
+            (!activeTenantId ? (
+              <Card title="Mesa de ayuda">
+                <p className="text-sm text-slate-600">
+                  Selecciona una empresa activa en la barra superior para gestionar sus tickets.
+                </p>
+              </Card>
+            ) : !hasPermission("tickets:read") ? (
+              <Card title="Mesa de ayuda">
+                <p className="text-sm text-slate-600">No tienes permiso para consultar los tickets.</p>
+              </Card>
+            ) : (
+              <TicketsPanel
+                key={activeTenantId}
+                accessToken={accessToken}
+                tenantId={activeTenantId}
+                canWrite={hasPermission("tickets:write")}
+                canManage={hasPermission("tickets:manage")}
+                focusTicketId={ticketFocus}
               />
             ))}
 

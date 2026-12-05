@@ -15,7 +15,7 @@ import type {
   NetworkSample,
   Site,
 } from "@/lib/types";
-import { AsyncState, Button, Card, Input } from "@/components/ui/primitives";
+import { AsyncState, Button, Card, Field, FormError, Input, selectClass } from "@/components/ui/primitives";
 
 type Opts = { token: string | null; tenantId: string };
 
@@ -36,9 +36,6 @@ const STATUS: Record<NetworkEffectiveStatus, { label: string; tone: string }> = 
   no_probe: { label: "Sin sonda", tone: "bg-amber-50 text-amber-800" },
   disabled: { label: "Desactivado", tone: "bg-slate-100 text-slate-500" },
 };
-
-const selectClass =
-  "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none focus:ring-1 focus:ring-blue-600";
 
 function Badge({ status }: { status: NetworkEffectiveStatus }) {
   const s = STATUS[status] ?? STATUS.unknown;
@@ -62,33 +59,6 @@ function formatSpeed(bps: number): string {
   if (bps >= 1e9) return `${(bps / 1e9).toFixed(bps % 1e9 ? 1 : 0)} Gb/s`;
   if (bps >= 1e6) return `${Math.round(bps / 1e6)} Mb/s`;
   return `${Math.round(bps / 1e3)} kb/s`;
-}
-
-function errorText(error: unknown): string | null {
-  return error instanceof Error ? error.message : null;
-}
-
-function FormError({ error }: { error: unknown }) {
-  const text = errorText(error);
-  return text ? (
-    <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-2 text-sm text-red-700">
-      {text}
-    </p>
-  ) : null;
-}
-
-/** Label tied to its control by id, so the accessible name is the label only
- * (a wrapping label would also include a select's option texts). */
-function Field({ label, children }: { label: string; children: React.ReactElement<{ id?: string }> }) {
-  const id = React.useId();
-  return (
-    <div className="space-y-1">
-      <label htmlFor={id} className="block text-xs font-medium text-slate-600">
-        {label}
-      </label>
-      {React.cloneElement(children, { id })}
-    </div>
-  );
 }
 
 // --- Probes -------------------------------------------------------------------
