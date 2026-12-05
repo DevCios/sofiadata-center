@@ -1,9 +1,9 @@
 # Estado del Proyecto — SOFIA DATA
 
-- **Última actualización:** 2026-12-04
+- **Última actualización:** 2026-12-05
 - **Etapa activa:** Etapa 6 — Software y Patch Management (`IN_PROGRESS`; iniciada por el usuario el 2026-12-04)
 - **Plan de etapa:** [stage-6-plan.md](./development/stage-6-plan.md) · ADR-0008 Aceptado
-- **Sprint actual:** S6.3 implementado (Windows Update con ventanas de mantenimiento); S6.1–S6.3 pendientes de prueba en Windows real
+- **Sprint actual:** S6.4 implementado (informe de cumplimiento, E2E e [informe de cierre propuesto](./development/stage-6-closure-report.md)); cierre pendiente de aprobación del usuario y de la prueba en Windows real de WinGet y parches
 - **Estado de Etapa 5:** `COMPLETED` *(cierre aprobado por el usuario el 2026-12-04; ver [informe de cierre](./development/stage-5-closure-report.md))*
 - **Skill maestro activo:** `sofia-data-engineering`
 
@@ -19,7 +19,7 @@
 | **3** | Inventario y Monitoreo | `COMPLETED` | S3.1–S3.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`e2c3d6b`). |
 | **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`914cb52`). |
 | **5** | Automation Engine | `COMPLETED` | S5.1–S5.4 (Cerrados) | Aprobada por el usuario el 2026-12-04 (`c5b4d3f`). ADR-0007 sigue Propuesto. [Informe de cierre](./development/stage-5-closure-report.md). |
-| **6** | Software y Patch Management | `IN_PROGRESS` | S6.3 (Implementado) | S6.1: inventario de software y Windows Update. S6.2: catálogo y despliegues WinGet (agente 0.5.0, migración `0007`). S6.3: despliegues de parches por KB/clasificación y sucursal, ventanas de mantenimiento y reinicio con aviso (agente 0.6.0, migración `0008`). Falta probar en Windows real. |
+| **6** | Software y Patch Management | `IN_PROGRESS` | S6.4 (Implementado; cierre propuesto) | S6.1: inventario de software y Windows Update. S6.2: catálogo y despliegues WinGet (agente 0.5.0, migración `0007`). S6.3: despliegues de parches por KB/clasificación y sucursal, ventanas de mantenimiento y reinicio con aviso (agente 0.6.0, migración `0008`). S6.4: informe de cumplimiento por empresa/sucursal/equipo con CSV. Inventario verificado en Windows real; WinGet y parches pendientes de Windows real. [Informe de cierre](./development/stage-6-closure-report.md) pendiente de aprobación. |
 | **7** | Gestión avanzada | `PENDING` | — | Network Monitoring (SNMP), tickets/SLA, reporting, Ansible. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |
 
@@ -92,3 +92,23 @@ Etapa 5 cerrada como `COMPLETED` el 2026-12-04 tras estas correcciones.
 - No verificado: instalación real de Windows Update y reinicio en un Windows; diálogo de aviso de reinicio; flujo en navegador; Playwright E2E.
 
 > **Próximo paso:** probar el agente 0.6.0 en el equipo Windows de pruebas (inventario, parches, un despliegue WinGet y un despliegue de parches con ventana) y, con aprobación, cerrar con S6.4 (cumplimiento, E2E e informe de cierre).
+
+## Etapa 6 — Sprint S6.4 (2026-12-05)
+
+- Informe de cumplimiento de Windows Update (`GET /api/v1/software/compliance`, opcional `?site_id=`, permiso `monitoring:read`). Cubre los equipos Windows activos dentro del alcance del usuario. Cada equipo queda `compliant`, `non_compliant` (seguridad o críticas pendientes, o reinicio pendiente), `stale` (escaneo de más de 7 días) o `unknown` (sin escaneo). El informe incluye totales, porcentaje y resumen por sucursal.
+- Consola: panel **Cumplimiento de parches** con filtro por sucursal y por estado, y exportación CSV con las celdas protegidas contra fórmulas.
+- E2E Playwright `tests/e2e/stage6-software-patches.spec.ts`. Un agente Windows simulado y firmado se enrola y reporta un escaneo; después la prueba recorre cumplimiento, catálogo, ventana y despliegue de parches, y comprueba que el creador no puede aprobar. Los helpers de login y MFA se extraen a `tests/e2e/helpers.ts`.
+- Evidencia en Windows real: `DESKTOP-DO5T73H` (agente 0.4.0) reportó inventario y escaneo de parches el 2026-12-04.
+- Verificado:
+  - backend: `pytest tests` 30/30, RLS live 8/8 (migraciones arriba, abajo y arriba), `ruff`, `mypy` (83 archivos), `bandit`;
+  - agente: `gofmt`, `go vet`, `go test ./...`;
+  - consola: `lint`, `tsc`, `next build`;
+  - specs E2E: `tsc --strict`;
+  - consulta de cumplimiento ejecutada contra el PostgreSQL local.
+- No verificado:
+  - ejecución del E2E: requiere el secreto TOTP del administrador y no existe `playwright.config.ts`;
+  - panel en el navegador;
+  - CI de GitHub;
+  - WinGet, parches y reinicio en un Windows real.
+
+> **Próximo paso:** revisar el [informe de cierre propuesto](./development/stage-6-closure-report.md). La etapa no se marca `COMPLETED` ni se inicia la Etapa 7 sin aprobación explícita del usuario.

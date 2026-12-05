@@ -6,6 +6,12 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — 2026-12-05 (Etapa 6, Sprint S6.4)
+- `GET /api/v1/software/compliance`: cumplimiento de Windows Update por empresa, sucursal y equipo (`compliant`, `non_compliant`, `stale`, `unknown`), respetando el alcance por sucursal.
+- Consola: panel de cumplimiento de parches con filtros y exportación CSV.
+- E2E Playwright de software y parches con agente simulado (`tests/e2e/stage6-software-patches.spec.ts`) y helpers compartidos (`tests/e2e/helpers.ts`).
+- Informe de cierre propuesto de la Etapa 6 (`docs/development/stage-6-closure-report.md`).
+
 ### Added — 2026-12-05 (Etapa 6, Sprint S6.3)
 - Ventanas de mantenimiento por empresa y despliegues de Windows Update por KB y/o clasificación, a equipos o a una sucursal, como jobs tipados `patch` con aprobación de otra persona.
 - La API solo entrega parches con la ventana abierta; el fin de la ventana viaja firmado como límite de reinicio.

@@ -39,6 +39,7 @@ import { AsyncState, Button, Card, Input, StatusBadge } from "@/components/ui/pr
 import { DeviceSoftwarePanel } from "@/components/software/device-software-panel";
 import { SoftwareDeploymentsPanel } from "@/components/software/software-deployments-panel";
 import { PatchDeploymentsPanel } from "@/components/software/patch-deployments-panel";
+import { PatchCompliancePanel } from "@/components/software/patch-compliance-panel";
 
 type NavSection =
   | "dashboard"
@@ -943,6 +944,9 @@ export default function ConsoleHomePage() {
               </Card>
             ) : (
               <div key={activeTenantId} className="space-y-6">
+                {hasPermission("monitoring:read") && (
+                  <PatchCompliancePanel accessToken={accessToken} tenantId={activeTenantId} />
+                )}
                 {hasPermission("automation:read") && (
                   <SoftwareDeploymentsPanel
                     accessToken={accessToken}

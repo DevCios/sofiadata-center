@@ -1,6 +1,6 @@
 # Plan de la Etapa 6 — Software y Patch Management
 
-- **Estado:** `IN_PROGRESS` (planificación) — iniciada por el usuario el 2026-12-04
+- **Estado:** `IN_PROGRESS` — S6.1–S6.4 implementados; cierre propuesto el 2026-12-05, pendiente de aprobación del usuario
 - **ADR asociado:** [ADR-0008](../adr/ADR-0008-software-and-patch-actions.md) (Aceptado el 2026-12-04)
 
 ## 1. Objetivo
@@ -43,7 +43,7 @@ WSUS/Intune, actualizaciones de drivers y firmware, rollback automático de parc
 | **S6.1** ✅ implementado | Inventario de software y parches en el agente; almacenamiento y vista por equipo. | `go test`, `pytest`, RLS live ✅ · prueba en Windows real pendiente |
 | **S6.2** ✅ implementado | Catálogo y despliegues WinGet (instalar/actualizar/desinstalar) con `kind` tipado, aprobación y verificación posterior. | `go test`, `pytest`, RLS live ✅ · consola, E2E y Windows real pendientes |
 | **S6.3** ✅ implementado | Windows Update: aprobación por KB/clasificación, despliegue por sucursal, ventanas de mantenimiento y reinicios con aviso. | `go test`, `pytest`, RLS live ✅ · Windows real pendiente |
-| **S6.4** | Reporte de cumplimiento, consola completa, documentación e informe de cierre. | E2E Playwright, `next build`, informe |
+| **S6.4** ✅ implementado | Reporte de cumplimiento, consola completa, documentación e [informe de cierre](./stage-6-closure-report.md). | `pytest`, RLS live, `next build` ✅ · E2E escrito (sin ejecutar) · cierre pendiente de aprobación |
 
 ## 6. Dependencias
 - Etapa 5 cerrada (canal firmado, aprobaciones, expiración de ejecuciones).

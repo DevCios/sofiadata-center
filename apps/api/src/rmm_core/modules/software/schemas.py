@@ -267,3 +267,36 @@ PATCH_TARGET_STATES = (
     "failed",
     "canceled",
 )
+
+
+# --- S6.4: patch compliance -------------------------------------------------
+
+
+class ComplianceDeviceOut(BaseModel):
+    device_id: uuid.UUID
+    hostname: str
+    site_id: uuid.UUID | None
+    site_name: str | None
+    status: str
+    pending_count: int
+    blocking_count: int
+    reboot_required: bool
+    scanned_at: datetime | None
+    last_error: str | None
+    reasons: list[str]
+
+
+class ComplianceSiteSummary(BaseModel):
+    site_id: uuid.UUID | None
+    site_name: str | None
+    total: int
+    counts: dict[str, int]
+
+
+class ComplianceReportOut(BaseModel):
+    generated_at: datetime
+    total: int
+    compliance_percent: float | None
+    counts: dict[str, int]
+    sites: list[ComplianceSiteSummary]
+    devices: list[ComplianceDeviceOut]

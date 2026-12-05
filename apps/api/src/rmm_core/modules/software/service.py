@@ -8,9 +8,11 @@ successful exit code alone is reported as `succeeded`.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from rmm_core.modules.automation.models import AutomationJobRun
+from rmm_core.modules.software.models import DevicePatchState
 
 _RUN_STATE = {
     "pending": "pending",
@@ -127,3 +129,48 @@ def patch_target_state(run: AutomationJobRun) -> PatchTargetState:
         detail = _REBOOT_DETAIL.get(reboot_status, "Actualizaciones instaladas; falta reiniciar.")
         return PatchTargetState("reboot_pending", detail, reboot_status, updates)
     return PatchTargetState("verified", "", reboot_status, updates)
+
+
+# --- S6.4: patch compliance -------------------------------------------------
+
+# A scan older than this no longer proves anything about the device.
+COMPLIANCE_STALE_AFTER = timedelta(days=7)
+# Pending updates in these classifications make a device non-compliant.
+COMPLIANCE_BLOCKING_CLASSIFICATIONS = frozenset({"Security Updates", "Critical Updates"})
+COMPLIANCE_STATUSES = ("compliant", "non_compliant", "stale", "unknown")
+
+
+@dataclass(frozen=True)
+class ComplianceStatus:
+    status: str
+    blocking_count: int
+    reasons: tuple[str, ...]
+
+
+def device_compliance(state: DevicePatchState | None, now: datetime) -> ComplianceStatus:
+    """Classify one device from its latest Windows Update scan.
+
+    `unknown`: never scanned. `stale`: the last good scan is too old to trust.
+    `non_compliant`: security/critical updates pending or a restart is owed.
+    """
+    if state is None or state.scanned_at is None:
+        why = "El equipo aún no ha reportado un escaneo de Windows Update."
+        if state is not None and state.last_error:
+            why = f"El último escaneo falló: {state.last_error}"
+        return ComplianceStatus("unknown", 0, (why,))
+
+    blocking = sum(
+        1 for item in state.pending or [] if item.get("classification") in COMPLIANCE_BLOCKING_CLASSIFICATIONS
+    )
+    scanned_at = state.scanned_at
+    if scanned_at.tzinfo is None:  # stored as UTC; some drivers drop the offset
+        scanned_at = scanned_at.replace(tzinfo=timezone.utc)
+    if now - scanned_at > COMPLIANCE_STALE_AFTER:
+        return ComplianceStatus("stale", blocking, ("El último escaneo tiene más de 7 días.",))
+
+    reasons: list[str] = []
+    if blocking:
+        reasons.append(f"{blocking} actualización(es) de seguridad o críticas pendientes.")
+    if state.reboot_required:
+        reasons.append("Reinicio pendiente para completar actualizaciones.")
+    return ComplianceStatus("non_compliant" if reasons else "compliant", blocking, tuple(reasons))

@@ -396,3 +396,36 @@ export interface PatchTarget {
 export interface PatchDeploymentDetail extends PatchDeploymentItem {
   targets: PatchTarget[];
 }
+
+// Etapa 6 / S6.4 — Windows Update compliance
+export type ComplianceStatus = "compliant" | "non_compliant" | "stale" | "unknown";
+
+export interface ComplianceDevice {
+  device_id: string;
+  hostname: string;
+  site_id: string | null;
+  site_name: string | null;
+  status: ComplianceStatus;
+  pending_count: number;
+  blocking_count: number;
+  reboot_required: boolean;
+  scanned_at: string | null;
+  last_error: string | null;
+  reasons: string[];
+}
+
+export interface ComplianceSiteSummary {
+  site_id: string | null;
+  site_name: string | null;
+  total: number;
+  counts: Record<ComplianceStatus, number>;
+}
+
+export interface ComplianceReport {
+  generated_at: string;
+  total: number;
+  compliance_percent: number | null;
+  counts: Record<ComplianceStatus, number>;
+  sites: ComplianceSiteSummary[];
+  devices: ComplianceDevice[];
+}

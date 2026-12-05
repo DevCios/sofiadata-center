@@ -53,7 +53,7 @@ Conforme a la regla de honestidad operativa de `sofia-data-engineering`, las sig
 
 | ID | Severidad | Pendiente | Acción |
 | :--- | :---: | :--- | :--- |
-| `S6-001` | **Media** | Colector de software y escaneo de Windows Update sin probar en un Windows real. | Instalar el agente 0.4.0 en un equipo de pruebas. |
+| `S6-001` | ~~Media~~ **Mitigado** | Colector de software y escaneo de Windows Update probados en un Windows real (`DESKTOP-DO5T73H`, agente 0.4.0, 2026-12-04: 46 programas, 3 parches pendientes). | Repetir con el agente 0.6.0. |
 | `S6-002` | **Baja** | No se recogen aplicaciones instaladas por usuario (HKU) ni apps de Microsoft Store. | Evaluar en S6.2 junto con `winget list`. |
 | `S6-003` | **Baja** | El inventario de software se guarda como JSONB; no hay consultas por aplicación en toda la flota. | Normalizar si S6.2/S6.4 lo necesitan. |
 | `AUTH-001` | **Resuelto** | Códigos de recuperación MFA utilizables y visibles al activar MFA (2026-12-04). | — |
@@ -61,4 +61,5 @@ Conforme a la regla de honestidad operativa de `sofia-data-engineering`, las sig
 | `S4-001` | **Alta** | Acceso remoto sin conexión real (detectado 2026-12-04 al probar en Windows): MeshCentral solo arranca con el perfil `remote` y no está publicado tras NGINX; `MESHCENTRAL_BASE_URL` vacío (no se genera enlace); no se instala MeshAgent en los equipos; el enlace usa el UUID del dispositivo en vez del `nodeid` de MeshCentral y una firma HMAC propia que MeshCentral no valida. | Planificar y aprobar la integración real: MeshCentral tras NGINX, grupo por empresa, instalación de MeshAgent, mapeo dispositivo↔nodeid y login tokens de MeshCentral. |
 | `S6-004` | **Media** | WinGet bajo `LocalSystem` sin probar en un Windows real (localización de `winget.exe`, instaladores que ignoran el modo silencioso, columnas de `winget list` truncadas que dejan la versión vacía). | Desplegar un paquete pequeño en el equipo de pruebas con el agente 0.5.0. |
 | `S6-005` | **Media** | Instalación de Windows Update y reinicio sin probar en un Windows real (COM bajo `LocalSystem`, duración, diálogo de aviso, `shutdown.exe`). | Desplegar un parche de definiciones con ventana abierta en el equipo de pruebas con el agente 0.6.0. |
+| `S6-007` | **Media** | El E2E de la Etapa 6 (y el de la Etapa 1 tras la extracción de helpers) no se ha ejecutado: no hay `playwright.config.ts` ni job de CI, y requiere el secreto TOTP del administrador. | Añadir configuración y job E2E con un administrador de prueba propio. |
 | `S6-006` | **Baja** | Si el usuario pospone el reinicio, no se reprograma: el equipo queda `reboot_pending` hasta un nuevo despliegue o un reinicio manual. | Valorar en S6.4 un reintento dentro de la misma ventana. |
