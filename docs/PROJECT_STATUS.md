@@ -1,9 +1,9 @@
 # Estado del Proyecto — SOFIA DATA
 
-- **Última actualización:** 2026-12-05
+- **Última actualización:** 2026-12-06
 - **Etapa activa:** Etapa 7 — Gestión Avanzada (`IN_PROGRESS`; iniciada por el usuario el 2026-12-05)
-- **Plan de etapa:** [stage-7-plan.md](./development/stage-7-plan.md) · [ADR-0009](./adr/ADR-0009-network-monitoring-agent-probe.md) **Aceptado**
-- **Sprint actual:** S7.2 (Service Desk) implementado y verificado (pytest, RLS live, E2E 4/4). S7.1 sigue pendiente de probarse en un Windows real (`S7-001`). Plan y ADR-0009 aprobados el 2026-12-05.
+- **Plan de etapa:** [stage-7-plan.md](./development/stage-7-plan.md) · [ADR-0009](./adr/ADR-0009-network-monitoring-agent-probe.md) **Aceptado**, [ADR-0010](./adr/ADR-0010-reports-storage-and-scheduled-scope.md) **Aceptado**
+- **Sprint actual:** S7.3 (Reportes) implementado y verificado (pytest, RLS live 11/11, E2E 5/5). S7.1 sigue pendiente de probarse en un Windows real (`S7-001`). ADR-0010 aprobado el 2026-12-06.
 - **Estado de Etapa 6:** `COMPLETED` con pendientes declarados: WinGet y parches en Windows real, `S6-004` y `S6-005`. Ver el [informe de cierre](./development/stage-6-closure-report.md).
 - **Estado de Etapa 5:** `COMPLETED` *(cierre aprobado por el usuario el 2026-12-04; ver [informe de cierre](./development/stage-5-closure-report.md))*
 - **Skill maestro activo:** `sofia-data-engineering`
@@ -21,7 +21,7 @@
 | **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`914cb52`). |
 | **5** | Automation Engine | `COMPLETED` | S5.1–S5.4 (Cerrados) | Aprobada por el usuario el 2026-12-04 (`c5b4d3f`). ADR-0007 sigue Propuesto. [Informe de cierre](./development/stage-5-closure-report.md). |
 | **6** | Software y Patch Management | `COMPLETED` | S6.1–S6.4 (Cerrados) | S6.1: inventario de software y Windows Update. S6.2: catálogo y despliegues WinGet (agente 0.5.0, migración `0007`). S6.3: despliegues de parches por KB/clasificación y sucursal, ventanas de mantenimiento y reinicio con aviso (agente 0.6.0, migración `0008`). S6.4: informe de cumplimiento por empresa/sucursal/equipo con CSV. Inventario verificado en Windows real; WinGet y parches pendientes de Windows real. Cerrada el 2026-12-05 al autorizar la Etapa 7, con los criterios 2 y 5 pendientes de Windows real. [Informe de cierre](./development/stage-6-closure-report.md). |
-| **7** | Gestión avanzada | `IN_PROGRESS` | S7.1 y S7.2 (Implementados) | [Plan](./development/stage-7-plan.md): S7.1 red (SNMP con el agente 0.7.0 como sonda, ADR-0009 Aceptado, migración `0009`), S7.2 tickets/SLA (migración `0010`), S7.3 reportes, S7.4 activos, S7.5 Ansible, S7.6 SRE. |
+| **7** | Gestión avanzada | `IN_PROGRESS` | S7.1, S7.2 y S7.3 (Implementados) | [Plan](./development/stage-7-plan.md): S7.1 red (SNMP con el agente 0.7.0 como sonda, ADR-0009 Aceptado, migración `0009`), S7.2 tickets/SLA (migración `0010`), S7.3 reportes (ADR-0010, migración `0011`), S7.4 activos, S7.5 Ansible, S7.6 SRE. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |
 
 ---
@@ -175,4 +175,28 @@ Service Desk con SLA en calendario laboral, escalado y tickets desde alertas.
   - CI de GitHub.
 - Pendientes conocidos: `S7-006` a `S7-012` en [KNOWN_ISSUES](./KNOWN_ISSUES.md) (adjuntos, notificaciones, crédito de pausa al cambiar prioridad, entre otros).
 
-> **Próximo paso:** con aprobación, S7.3 (reportes). Sigue pendiente probar la sonda de S7.1 en un Windows real (`S7-001`).
+
+## Etapa 7 — Sprint S7.3 (2026-12-06)
+
+Reportes a demanda y programados en CSV y HTML imprimible ([ADR-0010](./adr/ADR-0010-reports-storage-and-scheduled-scope.md), aceptado el 2026-12-06).
+
+- **Backend** (módulo `reporting`, migración `0011` con RLS en `report_schedules` y `report_runs`):
+  - tipos: disponibilidad (equipos por franjas de 15 min con métricas; red si el usuario tiene `network:read`), cumplimiento de parches, inventario y tickets/SLA;
+  - CSV con BOM, CRLF y neutralización de fórmulas; HTML escapado, sin JavaScript y con CSS de impresión;
+  - archivos en PostgreSQL con SHA-256, límite de 20 000 filas y 10 MB (si se supera, el reporte queda como fallido), retención de 90 días con purga horaria;
+  - descarga como adjunto con CSP `default-src 'none'`, `nosniff`, `no-store` y auditoría;
+  - programaciones diarias, semanales o mensuales a una hora local (huso IANA). Celery Beat (`report-schedules`, 60 s) genera cada periodo una sola vez (`(schedule_id, scheduled_for)` único y `SKIP LOCKED`) con el alcance actual del responsable; si este pierde el acceso, la programación se desactiva y se audita;
+  - permisos `reports:read` y `reports:manage`, más el permiso de la fuente de cada tipo; un usuario restringido por sucursal solo genera y ve reportes de sus sucursales.
+- **Consola:** sección **Reportes** con generación a demanda, lista con descarga autenticada (fetch + blob) y programaciones.
+- **Verificado:**
+  - backend: `pytest tests` 56 pasadas y 11 omitidas (las RLS live sin PostgreSQL), `ruff`, `mypy` (108 archivos), `bandit`. `test_reports.py` cubre próximas ejecuciones (incluido horario de verano), renderizado, cada generador, alcance y aislamiento, reportes demasiado grandes, programación una vez por periodo, desactivación por pérdida de acceso y purga;
+  - RLS live 11/11 en PostgreSQL 16 con migraciones arriba, abajo y arriba (`test_rls_reports_isolation`: aislamiento, `WITH CHECK`, claves compuestas entre empresas, un solo reporte por periodo y `ON DELETE SET NULL (schedule_id)`);
+  - consola: `lint`, `tsc`, `next build`;
+  - E2E Playwright 5/5 en el stack desechable. `stage7-reports.spec.ts` genera inventario en CSV y disponibilidad en HTML, los descarga y comprueba su contenido, crea una programación semanal y borra un reporte;
+  - las 2 trazas del worker pendientes de S7.2 quedan explicadas: el primer ciclo de Beat corre antes de las migraciones (`relation "automation_jobs" does not exist`). Después las tareas corren sin errores, incluida `rmm_core.reports.run_due_schedules` cada minuto.
+- **No verificado:**
+  - la generación de un reporte programado por Beat en el stack real: el siguiente periodo cae horas después. "Una vez por periodo" está probado en pytest con reloj adelantado y en PostgreSQL con la restricción única;
+  - CI de GitHub.
+- Pendientes conocidos: `S7-013` a `S7-019` en [KNOWN_ISSUES](./KNOWN_ISSUES.md) (sin envío por correo, disponibilidad aproximada por métricas, generación síncrona, entre otros).
+
+> **Próximo paso:** con aprobación, S7.4 (activos). Sigue pendiente probar la sonda de S7.1 en un Windows real (`S7-001`).

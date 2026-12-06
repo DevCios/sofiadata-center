@@ -10,53 +10,8 @@
  *
  *   E2E_BASE_URL=http://localhost:8080 E2E_ADMIN_PASSWORD=... npx playwright test stage7-tickets.spec.ts
  */
-import { test, expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { createHash, generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
-import { ADMIN_PASSWORD, BASE_URL, createAndSelectTenant, loginAsAdmin } from "./helpers";
-
-interface SimulatedAgent {
-  deviceId: string;
-  privateKey: KeyObject;
-}
-
-async function enrollAgent(request: APIRequestContext, token: string, hostname: string): Promise<SimulatedAgent> {
-  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-  const rawPublic = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
-  const resp = await request.post(`${BASE_URL}/api/v1/agent/enroll`, {
-    data: {
-      enrollment_token: token,
-      hostname,
-      os_family: "windows",
-      public_key_ed25519: rawPublic.toString("base64"),
-      agent_version: "0.7.0",
-    },
-  });
-  expect(resp.status(), await resp.text()).toBe(201);
-  return { deviceId: (await resp.json()).device_id, privateKey };
-}
-
-async function signedPost(request: APIRequestContext, agent: SimulatedAgent, path: string, body: unknown) {
-  const raw = Buffer.from(JSON.stringify(body));
-  const timestamp = String(Math.floor(Date.now() / 1000));
-  const nonce = randomUUID().replace(/-/g, "");
-  const bodyHash = createHash("sha256").update(raw).digest("hex");
-  const canonical = Buffer.from(`POST\n${path}\n${timestamp}\n${nonce}\n${bodyHash}`);
-  return request.post(`${BASE_URL}${path}`, {
-    data: raw,
-    headers: {
-      "Content-Type": "application/json",
-      "X-Device-ID": agent.deviceId,
-      "X-Timestamp": timestamp,
-      "X-Nonce": nonce,
-      "X-Signature": sign(null, canonical, agent.privateKey).toString("base64"),
-    },
-  });
-}
-
-/** A console card (<section>) by its heading. */
-function card(page: Page, title: string | RegExp): Locator {
-  return page.locator("section", { has: page.getByRole("heading", { name: title, exact: typeof title === "string" }) });
-}
+import { test, expect } from "@playwright/test";
+import { ADMIN_PASSWORD, card, createAndSelectTenant, enrollAgent, loginAsAdmin, signedPost } from "./helpers";
 
 test.describe("Stage 7 — Service Desk with SLA, escalation and alert tickets", () => {
   test.skip(!ADMIN_PASSWORD, "Set E2E_ADMIN_PASSWORD against live stack to execute E2E suite");

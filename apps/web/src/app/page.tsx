@@ -9,6 +9,7 @@ import {
   Building2,
   ClipboardList,
   LayoutDashboard,
+  FileBarChart,
   LifeBuoy,
   LogOut,
   MapPin,
@@ -45,6 +46,7 @@ import { PatchDeploymentsPanel } from "@/components/software/patch-deployments-p
 import { PatchCompliancePanel } from "@/components/software/patch-compliance-panel";
 import { NetworkPanel } from "@/components/network/network-panel";
 import { TicketsPanel } from "@/components/tickets/tickets-panel";
+import { ReportsPanel } from "@/components/reports/reports-panel";
 
 type NavSection =
   | "dashboard"
@@ -55,6 +57,7 @@ type NavSection =
   | "software"
   | "network"
   | "tickets"
+  | "reports"
   | "remote"
   | "automation"
   | "users"
@@ -469,6 +472,7 @@ export default function ConsoleHomePage() {
     { id: "software", label: "Software y Parches", icon: <Package className="h-4 w-4" /> },
     { id: "network", label: "Red", icon: <Network className="h-4 w-4" /> },
     { id: "tickets", label: "Mesa de ayuda", icon: <LifeBuoy className="h-4 w-4" /> },
+    { id: "reports", label: "Reportes", icon: <FileBarChart className="h-4 w-4" /> },
     { id: "remote", label: "Acceso Remoto", icon: <Terminal className="h-4 w-4" /> },
     { id: "automation", label: "Automatización", icon: <Zap className="h-4 w-4" /> },
     { id: "users", label: "Usuarios y RBAC", icon: <Users className="h-4 w-4" /> },
@@ -1117,6 +1121,26 @@ export default function ConsoleHomePage() {
                 canWrite={hasPermission("tickets:write")}
                 canManage={hasPermission("tickets:manage")}
                 focusTicketId={ticketFocus}
+              />
+            ))}
+
+          {section === "reports" &&
+            (!activeTenantId ? (
+              <Card title="Reportes">
+                <p className="text-sm text-slate-600">
+                  Selecciona una empresa activa en la barra superior para generar sus reportes.
+                </p>
+              </Card>
+            ) : !hasPermission("reports:read") ? (
+              <Card title="Reportes">
+                <p className="text-sm text-slate-600">No tienes permiso para consultar reportes.</p>
+              </Card>
+            ) : (
+              <ReportsPanel
+                key={activeTenantId}
+                accessToken={accessToken}
+                tenantId={activeTenantId}
+                hasPermission={hasPermission}
               />
             ))}
 

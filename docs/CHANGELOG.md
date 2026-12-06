@@ -6,6 +6,24 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — 2026-12-06 (Etapa 7, Sprint S7.3)
+- Reportes (módulo `reporting`, migración `0011` con RLS en `report_schedules` y `report_runs`, ADR-0010 aceptado):
+  - cuatro tipos: disponibilidad (equipos por franjas de 15 min con métricas, y red si el usuario tiene `network:read`), cumplimiento de parches, inventario y tickets/SLA;
+  - CSV (UTF-8 con BOM, CRLF y neutralización de fórmulas) y HTML imprimible (todo escapado, sin JavaScript, CSS de impresión);
+  - a demanda (`POST /reports/runs`) o programados (diario, semanal o mensual, a una hora local con huso IANA);
+  - archivos guardados en PostgreSQL con SHA-256, límite de 20 000 filas y 10 MB, y retención de 90 días;
+  - descarga siempre como adjunto, con CSP restrictiva, `nosniff` y `no-store`, y auditoría `report.downloaded`.
+- Alcance (ADR-0010): un reporte a demanda usa el alcance de quien lo pide; uno programado, el de su responsable, recalculado en cada ejecución. Si el responsable pierde el acceso, la programación se desactiva y queda auditado. Un usuario restringido por sucursal solo ve reportes de sus sucursales.
+- Celery Beat: `report-schedules` (60 s, cada periodo una sola vez gracias a `(schedule_id, scheduled_for)` único y `SKIP LOCKED`) y `report-retention` (cada hora).
+- Permisos nuevos `reports:read` (todos los roles de empresa) y `reports:manage` (operador y administrador de empresa); además cada tipo exige el permiso de su fuente de datos.
+- Consola: sección **Reportes** con generación a demanda, lista de reportes generados con descarga autenticada (fetch + blob) y gestión de programaciones.
+- Pruebas: `test_reports.py`, RLS live `test_rls_reports_isolation` y E2E `stage7-reports.spec.ts`.
+
+### Changed — 2026-12-06 (S7.3)
+- El cálculo del cumplimiento de parches pasa de `software/router.py` a `software/compliance.py` para reutilizarlo en los reportes; el endpoint no cambia.
+- E2E: `enrollAgent`, `signedPost` y `card` pasan a `tests/e2e/helpers.ts`.
+
+
 ### Added — 2026-12-05 (Etapa 7, Sprint S7.2)
 - Service Desk (módulo `tickets`, migración `0010` con RLS en `service_desk_settings`, `tickets` y `ticket_events`):
   - tickets por empresa con número correlativo, prioridad, estado, solicitante, sucursal y equipo o equipo de red;

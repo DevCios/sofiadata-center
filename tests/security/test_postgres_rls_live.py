@@ -768,3 +768,82 @@ def test_rls_service_desk_isolation() -> None:
         assert conn.execute(
             text("SELECT count(*) FROM ticket_events WHERE ticket_id = :id"), {"id": row("ticket", "a")}
         ).scalar_one() == 0
+
+
+def test_rls_reports_isolation() -> None:
+    """S7.3: report schedules and generated runs."""
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    ids = {k: {"a": str(uuid.uuid4()), "b": str(uuid.uuid4())} for k in ("tenant", "site", "schedule", "run")}
+
+    def row(kind: str, side: str) -> str:
+        return ids[kind][side]
+
+    insert_schedule = (
+        "INSERT INTO report_schedules (id, tenant_id, name, report_type, frequency, site_id, next_run_at) "
+        "VALUES (:id, :tid, 'Diario', 'inventory', 'daily', :sid, now())"
+    )
+    insert_run = (
+        "INSERT INTO report_runs (id, tenant_id, schedule_id, scheduled_for, report_type, format, title, status, "
+        "content, expires_at) VALUES (:id, :tid, :sch, :slot, 'inventory', 'csv', 'Inventario', 'completed', "
+        "decode('00', 'hex'), now() + interval '90 days')"
+    )
+    slot = "2026-12-07T12:00:00+00:00"
+    with migrator.begin() as conn:
+        for side in ("a", "b"):
+            tid = row("tenant", side)
+            conn.execute(
+                text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, 'Rep RLS')"),
+                {"id": tid, "slug": f"rep-rls-{side}-{tid[:8]}"},
+            )
+            conn.execute(
+                text("INSERT INTO sites (id, tenant_id, code, name) VALUES (:id, :tid, 'RP', 'Reportes')"),
+                {"id": row("site", side), "tid": tid},
+            )
+            conn.execute(text(insert_schedule), {"id": row("schedule", side), "tid": tid, "sid": row("site", side)})
+            conn.execute(
+                text(insert_run), {"id": row("run", side), "tid": tid, "sch": row("schedule", side), "slot": slot}
+            )
+
+    tables = {"report_schedules": "schedule", "report_runs": "run"}
+
+    with app_engine.begin() as conn:
+        for table in tables:
+            assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 0  # noqa: S608
+
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": row("tenant", "a")})
+        for table, kind in tables.items():
+            rows = [str(r[0]) for r in conn.execute(text(f"SELECT id FROM {table}")).all()]  # noqa: S608
+            assert rows == [row(kind, "a")], table
+
+    for table, kind in tables.items():
+        with pytest.raises(ProgrammingError), app_engine.begin() as conn:
+            conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+            conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": row("tenant", "a")})
+            conn.execute(
+                text(f"UPDATE {table} SET tenant_id = :other WHERE id = :id"),  # noqa: S608
+                {"other": row("tenant", "b"), "id": row(kind, "a")},
+            )
+
+    # Cross-tenant links and a second run of the same slot are rejected.
+    ta = row("tenant", "a")
+    cross = [
+        (insert_schedule, {"tid": ta, "sid": row("site", "b")}),
+        (insert_run, {"tid": ta, "sch": row("schedule", "b"), "slot": None}),
+        (insert_run, {"tid": ta, "sch": row("schedule", "a"), "slot": slot}),
+    ]
+    for sql, params in cross:
+        with pytest.raises(IntegrityError), migrator.begin() as conn:
+            conn.execute(text(sql), {"id": str(uuid.uuid4()), **params})
+
+    # Deleting a schedule keeps its runs (tenant_id intact); deleting a site removes its schedules.
+    with migrator.begin() as conn:
+        conn.execute(text("DELETE FROM report_schedules WHERE id = :id"), {"id": row("schedule", "a")})
+        kept = conn.execute(
+            text("SELECT tenant_id, schedule_id FROM report_runs WHERE id = :id"), {"id": row("run", "a")}
+        ).one()
+        assert (str(kept[0]), kept[1]) == (ta, None)

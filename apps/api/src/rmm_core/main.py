@@ -21,6 +21,7 @@ from rmm_core.modules.monitoring.router import router as monitoring_router
 from rmm_core.modules.network.router import router as network_router
 from rmm_core.modules.remote_access.router import agent_router as remote_agent_router
 from rmm_core.modules.remote_access.router import router as remote_access_router
+from rmm_core.modules.reporting.router import router as reports_router
 from rmm_core.modules.roles.router import router as roles_router
 from rmm_core.modules.sites.router import router as sites_router
 from rmm_core.modules.software.router import router as software_router
@@ -123,6 +124,7 @@ def create_app() -> FastAPI:
     app.include_router(software_router, prefix=api_prefix)
     app.include_router(network_router, prefix=api_prefix)
     app.include_router(tickets_router, prefix=api_prefix)
+    app.include_router(reports_router, prefix=api_prefix)
 
     return app
 

@@ -1,6 +1,6 @@
 /** Shared helpers for the console E2E suites (run against the live stack). */
-import { expect, type Page } from "@playwright/test";
-import { createHmac } from "node:crypto";
+import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { createHash, createHmac, generateKeyPairSync, randomUUID, sign, type KeyObject } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -93,3 +93,48 @@ export async function createAndSelectTenant(page: Page, name: string, slug: stri
   await expect(page.getByRole("cell", { name: slug })).toBeVisible();
   await page.locator("#tenant-selector").selectOption({ label: `${name} (${slug})` });
 }
+
+export interface SimulatedAgent {
+  deviceId: string;
+  privateKey: KeyObject;
+}
+
+export async function enrollAgent(request: APIRequestContext, token: string, hostname: string): Promise<SimulatedAgent> {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const rawPublic = publicKey.export({ format: "der", type: "spki" }).subarray(-32);
+  const resp = await request.post(`${BASE_URL}/api/v1/agent/enroll`, {
+    data: {
+      enrollment_token: token,
+      hostname,
+      os_family: "windows",
+      public_key_ed25519: rawPublic.toString("base64"),
+      agent_version: "0.7.0",
+    },
+  });
+  expect(resp.status(), await resp.text()).toBe(201);
+  return { deviceId: (await resp.json()).device_id, privateKey };
+}
+
+export async function signedPost(request: APIRequestContext, agent: SimulatedAgent, path: string, body: unknown) {
+  const raw = Buffer.from(JSON.stringify(body));
+  const timestamp = String(Math.floor(Date.now() / 1000));
+  const nonce = randomUUID().replace(/-/g, "");
+  const bodyHash = createHash("sha256").update(raw).digest("hex");
+  const canonical = Buffer.from(`POST\n${path}\n${timestamp}\n${nonce}\n${bodyHash}`);
+  return request.post(`${BASE_URL}${path}`, {
+    data: raw,
+    headers: {
+      "Content-Type": "application/json",
+      "X-Device-ID": agent.deviceId,
+      "X-Timestamp": timestamp,
+      "X-Nonce": nonce,
+      "X-Signature": sign(null, canonical, agent.privateKey).toString("base64"),
+    },
+  });
+}
+
+/** A console card (<section>) by its heading. */
+export function card(page: Page, title: string | RegExp): Locator {
+  return page.locator("section", { has: page.getByRole("heading", { name: title, exact: typeof title === "string" }) });
+}
+

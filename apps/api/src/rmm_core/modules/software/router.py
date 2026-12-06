@@ -17,11 +17,11 @@ from rmm_core.modules.devices.scope import (
     apply_device_scope,
     ensure_site_allowed,
     get_scoped_device,
-    visible_device_ids,
 )
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.monitoring.router import _authenticate_agent_request
 from rmm_core.modules.sites.models import Site
+from rmm_core.modules.software.compliance import compliance_report
 from rmm_core.modules.software.models import (
     DevicePatchState,
     MaintenanceWindow,
@@ -35,9 +35,7 @@ from rmm_core.modules.software.schemas import (
     AgentPatchReport,
     CatalogItemCreate,
     CatalogItemOut,
-    ComplianceDeviceOut,
     ComplianceReportOut,
-    ComplianceSiteSummary,
     DeploymentCreate,
     DeploymentDetailOut,
     DeploymentOut,
@@ -52,8 +50,6 @@ from rmm_core.modules.software.schemas import (
     PatchUpdateResultOut,
 )
 from rmm_core.modules.software.service import (
-    COMPLIANCE_STATUSES,
-    device_compliance,
     patch_target_state,
     target_state,
 )
@@ -808,67 +804,10 @@ def get_patch_compliance(
     tenant_id = ctx.require_tenant_id()
     if site_id is not None:
         ensure_site_allowed(ctx, site_id)
-    stmt = (
-        select(Device, DevicePatchState, Site.name)
-        .outerjoin(
-            DevicePatchState,
-            (DevicePatchState.device_id == Device.id) & (DevicePatchState.tenant_id == Device.tenant_id),
-        )
-        .outerjoin(Site, Site.id == Device.site_id)
-        .where(
-            Device.tenant_id == tenant_id,
-            Device.os_family == "windows",
-            Device.revoked_at.is_(None),
-            Device.status != "revoked",
-        )
-        .order_by(Device.hostname)
-    )
-    if site_id is not None:
-        stmt = stmt.where(Device.site_id == site_id)
-    visible = visible_device_ids(ctx)
-    if visible is not None:
-        stmt = stmt.where(Device.id.in_(visible))
-    rows = db.execute(stmt).all()
-
-    now = datetime.now(timezone.utc)
-    devices: list[ComplianceDeviceOut] = []
-    sites: dict[uuid.UUID | None, ComplianceSiteSummary] = {}
-    totals = dict.fromkeys(COMPLIANCE_STATUSES, 0)
-    for device, state, site_name in rows:
-        verdict = device_compliance(state, now)
-        totals[verdict.status] += 1
-        summary = sites.setdefault(
-            device.site_id,
-            ComplianceSiteSummary(
-                site_id=device.site_id,
-                site_name=site_name,
-                total=0,
-                counts=dict.fromkeys(COMPLIANCE_STATUSES, 0),
-            ),
-        )
-        summary.total += 1
-        summary.counts[verdict.status] += 1
-        devices.append(
-            ComplianceDeviceOut(
-                device_id=device.id,
-                hostname=device.hostname,
-                site_id=device.site_id,
-                site_name=site_name,
-                status=verdict.status,
-                pending_count=state.pending_count if state else 0,
-                blocking_count=verdict.blocking_count,
-                reboot_required=bool(state and state.reboot_required),
-                scanned_at=state.scanned_at if state else None,
-                last_error=state.last_error if state else None,
-                reasons=list(verdict.reasons),
-            )
-        )
-    total = len(devices)
-    return ComplianceReportOut(
-        generated_at=now,
-        total=total,
-        compliance_percent=round(100 * totals["compliant"] / total, 1) if total else None,
-        counts=totals,
-        sites=sorted(sites.values(), key=lambda s: (s.site_name or "").lower()),
-        devices=devices,
+    return compliance_report(
+        db,
+        tenant_id=tenant_id,
+        allowed_site_ids=ctx.allowed_site_ids,
+        site_id=site_id,
+        now=datetime.now(timezone.utc),
     )

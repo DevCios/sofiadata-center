@@ -55,6 +55,19 @@ celery_app.conf.update(
             "task": "rmm_core.tickets.auto_tickets_for_alerts",
             "schedule": 60.0,
         },
+        "report-schedules": {
+            "task": "rmm_core.reports.run_due_schedules",
+            "schedule": 60.0,
+        },
+        "report-retention": {
+            "task": "rmm_core.reports.purge_expired",
+            "schedule": 3600.0,
+        },
     },
-    imports=("rmm_core.modules.devices.tasks", "rmm_core.modules.automation.tasks", "rmm_core.modules.tickets.tasks"),
+    imports=(
+        "rmm_core.modules.devices.tasks",
+        "rmm_core.modules.automation.tasks",
+        "rmm_core.modules.tickets.tasks",
+        "rmm_core.modules.reporting.tasks",
+    ),
 )

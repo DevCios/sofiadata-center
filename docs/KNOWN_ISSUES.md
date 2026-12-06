@@ -85,3 +85,15 @@ Conforme a la regla de honestidad operativa de `sofia-data-engineering`, las sig
 | `S7-010` | **Baja** | El calendario laboral (huso, horario y feriados) es por empresa. Una sucursal en otro huso horario usa el de la empresa. | Calendario por sucursal si algún cliente lo necesita. |
 | `S7-011` | **Baja** | El ticket y su alerta no se sincronizan: resolver la alerta no resuelve el ticket ni al revés. La consola muestra el estado de la alerta en el detalle del ticket. | Valorar una regla opcional de cierre conjunto. |
 | `S7-012` | **Baja** | Solo las alertas críticas abren tickets automáticos, y solo las que nacen después de activar la opción. No hay reglas por métrica, sucursal o equipo. | Reglas de automatización configurables si se piden. |
+
+## 8. Etapa 7 — Sprint S7.3 (2026-12-06)
+
+| ID | Severidad | Descripción | Acción |
+| :--- | :--- | :--- | :--- |
+| `S7-013` | **Media** | Los reportes programados no se envían por correo: quedan guardados para descargarlos desde la consola durante 90 días. | Canal de notificaciones común (ver `S7-008`). |
+| `S7-014` | **Media** | La disponibilidad de equipos se estima por franjas de 15 minutos con al menos una métrica recibida. Un equipo que envía latidos pero no métricas cuenta como no disponible, y las franjas anteriores a su alta no cuentan. | Aceptado para S7.3; revisar cuando haya histórico de latidos. |
+| `S7-015` | **Baja** | Para un usuario restringido por sucursal, la lista de reportes se filtra y pagina en Python tras leer todos los reportes de la empresa (máximo 90 días de retención). | Guardar las sucursales del alcance en una columna indexable si el volumen lo exige. |
+| `S7-016` | **Baja** | La generación a demanda es síncrona dentro de la petición (hasta 20 000 filas). En empresas grandes puede tardar varios segundos. | Pasarla a una tarea de Celery si se mide lentitud. |
+| `S7-017` | **Baja** | Si Beat está detenido, los periodos perdidos no se recuperan: al volver se genera solo el siguiente (decisión de ADR-0010). | Aceptado. |
+| `S7-018` | **Baja** | La consola no conoce las sucursales permitidas del usuario. Un técnico restringido que crea una programación sin sucursal recibe el error `SITE_REQUIRED` del API en vez de un formulario que la exija. | Exponer las sucursales permitidas en `/auth/me`. |
+| `S7-019` | **Baja** | El inventario solo incluye lo que reporta el agente hoy (sistema, versión, arquitectura, núcleos de CPU, versión del agente y número de programas); no hay memoria, disco ni número de serie, ni reporte de tráfico de red (ver `S7-005`). | Ampliar con S7.4 (activos). |

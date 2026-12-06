@@ -617,3 +617,54 @@ export interface ServiceDeskSettings {
   auto_ticket_critical_alerts: boolean;
   escalation_user_id: string | null;
 }
+
+// --- Reports (S7.3) ---------------------------------------------------------------
+
+export type ReportType = "availability" | "patch_compliance" | "inventory" | "tickets_sla";
+export type ReportFormat = "csv" | "html";
+export type ReportFrequency = "daily" | "weekly" | "monthly";
+
+export interface ReportRun {
+  id: string;
+  schedule_id: string | null;
+  schedule_name: string | null;
+  report_type: ReportType;
+  format: ReportFormat;
+  title: string;
+  site_id: string | null;
+  site_name: string | null;
+  period_days: number | null;
+  status: "completed" | "failed";
+  error: string | null;
+  period_start: string | null;
+  period_end: string | null;
+  file_name: string;
+  size_bytes: number;
+  sha256: string;
+  row_count: number;
+  summary: string;
+  requested_by_name: string | null;
+  created_at: string;
+  expires_at: string;
+}
+
+export interface ReportSchedule {
+  id: string;
+  name: string;
+  report_type: ReportType;
+  format: ReportFormat;
+  site_id: string | null;
+  site_name: string | null;
+  frequency: ReportFrequency;
+  hour: number;
+  weekday: number;
+  day_of_month: number;
+  timezone: string;
+  enabled: boolean;
+  owner_user_id: string | null;
+  owner_name: string | null;
+  next_run_at: string;
+  last_run_at: string | null;
+  last_status: string | null;
+  last_error: string | null;
+}

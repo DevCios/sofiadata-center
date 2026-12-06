@@ -89,3 +89,41 @@ export async function apiRequestAll<T>(
   } while (page <= last.meta.total_pages && page <= MAX_PAGES);
   return { items, meta: { ...last.meta, page: 1, page_size: items.length } };
 }
+
+/**
+ * Download a file from an authenticated endpoint and hand it to the browser.
+ * A plain link cannot carry the bearer token, so the file is fetched as a blob.
+ */
+export async function apiDownload(
+  path: string,
+  fallbackName: string,
+  options: Pick<RequestOptions, "token" | "tenantId"> = {}
+): Promise<void> {
+  const { token, tenantId } = options;
+  const response = await fetch(`${API_BASE}${path}`, {
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(tenantId ? { "X-Tenant-ID": tenantId } : {}),
+    },
+    credentials: "include",
+  });
+  if (!response.ok) {
+    const parsed = (await response.json().catch(() => null)) as ApiErrorEnvelope | null;
+    throw new ApiClientError(
+      response.status,
+      parsed?.error?.code ?? "HTTP_ERROR",
+      parsed?.error?.message ?? `Error HTTP ${response.status}`,
+      parsed?.error?.correlation_id ?? ""
+    );
+  }
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = /filename="?([^";]+)"?/i.exec(disposition);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = match?.[1] ?? fallbackName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
