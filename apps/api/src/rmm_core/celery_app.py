@@ -59,6 +59,10 @@ celery_app.conf.update(
             "task": "rmm_core.reports.run_due_schedules",
             "schedule": 60.0,
         },
+        "asset-warranty-sweep": {
+            "task": "rmm_core.assets.warranty_sweep",
+            "schedule": 3600.0,
+        },
         "report-retention": {
             "task": "rmm_core.reports.purge_expired",
             "schedule": 3600.0,
@@ -69,5 +73,6 @@ celery_app.conf.update(
         "rmm_core.modules.automation.tasks",
         "rmm_core.modules.tickets.tasks",
         "rmm_core.modules.reporting.tasks",
+        "rmm_core.modules.assets.tasks",
     ),
 )

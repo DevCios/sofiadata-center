@@ -97,3 +97,13 @@ Conforme a la regla de honestidad operativa de `sofia-data-engineering`, las sig
 | `S7-017` | **Baja** | Si Beat está detenido, los periodos perdidos no se recuperan: al volver se genera solo el siguiente (decisión de ADR-0010). | Aceptado. |
 | `S7-018` | **Baja** | La consola no conoce las sucursales permitidas del usuario. Un técnico restringido que crea una programación sin sucursal recibe el error `SITE_REQUIRED` del API en vez de un formulario que la exija. | Exponer las sucursales permitidas en `/auth/me`. |
 | `S7-019` | **Baja** | El inventario solo incluye lo que reporta el agente hoy (sistema, versión, arquitectura, núcleos de CPU, versión del agente y número de programas); no hay memoria, disco ni número de serie, ni reporte de tráfico de red (ver `S7-005`). | Ampliar con S7.4 (activos). |
+
+## 9. Etapa 7 — Sprint S7.4 (2026-12-06)
+
+| ID | Severidad | Descripción | Acción |
+| :--- | :--- | :--- | :--- |
+| `S7-020` | **Media** | Los avisos de garantía solo se ven en la sección Activos (resumen, filtro e historial). No llegan por correo ni aparecen en "Monitoreo y Alertas" (ADR-0011). | Canal de notificaciones común (ver `S7-008`). |
+| `S7-021` | **Baja** | El umbral de "por vencer" es de 30 días para todas las empresas. | Hacerlo configurable por empresa si se pide. |
+| `S7-022` | **Baja** | Los días de garantía se cuentan con la fecha UTC: en Lima (UTC−5) un aviso puede adelantarse hasta 5 horas respecto al cambio de día local. | Usar el huso de la empresa (el del Service Desk) si molesta. |
+| `S7-023` | **Baja** | Los datos del activo (fabricante, modelo, serie) no se completan solos desde el inventario del agente, que hoy no reporta fabricante ni serie (ver `S7-019`). | Ampliar el inventario de hardware del agente. |
+| `S7-024` | **Baja** | No hay importación masiva (CSV) de activos ni reporte de activos en el módulo de reportes. | Añadir ambos si los clientes migran desde hojas de cálculo. |

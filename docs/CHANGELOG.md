@@ -6,6 +6,18 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Added — 2026-12-06 (Etapa 7, Sprint S7.4)
+- Ciclo de vida de activos (módulo `assets`, migración `0012` con RLS en `assets` y `asset_events`, ADR-0011 aceptado):
+  - activos con agente, equipos de red y activos sin agente, con etiqueta única por empresa, categoría, fabricante, modelo, serie, sucursal, departamento, proveedor, compra y garantía;
+  - estados en stock, asignado, en reparación y retirado (final), con transiciones validadas; asignado exige responsable (texto libre y correo opcional);
+  - enlace opcional y único con un equipo enrolado o un equipo de red; sin sucursal indicada, el activo hereda la del equipo. Borrar el equipo conserva el activo;
+  - historial de alta, cambios (solo los campos que cambian) y estados, y auditoría de cada operación.
+- Avisos de garantía: estado por vencer (30 días) o vencida, calculado al guardar y por la tarea de Beat `asset-warranty-sweep` (cada hora). Cada aviso se registra una sola vez en el historial y la auditoría.
+- Permisos nuevos `assets:read` (todos los roles de empresa), `assets:write` (técnico, operador y administrador de empresa) y `assets:manage` (operador y administrador de empresa).
+- Consola: sección **Activos** con resumen (las tarjetas de garantía filtran la lista), filtros, alta y edición, detalle con cambio de estado e historial.
+- Pruebas: `test_assets.py`, RLS live `test_rls_assets_isolation` y E2E `stage7-assets.spec.ts`.
+
+
 ### Added — 2026-12-06 (Etapa 7, Sprint S7.3)
 - Reportes (módulo `reporting`, migración `0011` con RLS en `report_schedules` y `report_runs`, ADR-0010 aceptado):
   - cuatro tipos: disponibilidad (equipos por franjas de 15 min con métricas, y red si el usuario tiene `network:read`), cumplimiento de parches, inventario y tickets/SLA;

@@ -2,8 +2,8 @@
 
 - **Última actualización:** 2026-12-06
 - **Etapa activa:** Etapa 7 — Gestión Avanzada (`IN_PROGRESS`; iniciada por el usuario el 2026-12-05)
-- **Plan de etapa:** [stage-7-plan.md](./development/stage-7-plan.md) · [ADR-0009](./adr/ADR-0009-network-monitoring-agent-probe.md) **Aceptado**, [ADR-0010](./adr/ADR-0010-reports-storage-and-scheduled-scope.md) **Aceptado**
-- **Sprint actual:** S7.3 (Reportes) implementado y verificado (pytest, RLS live 11/11, E2E 5/5). S7.1 sigue pendiente de probarse en un Windows real (`S7-001`). ADR-0010 aprobado el 2026-12-06.
+- **Plan de etapa:** [stage-7-plan.md](./development/stage-7-plan.md) · [ADR-0009](./adr/ADR-0009-network-monitoring-agent-probe.md) **Aceptado**, [ADR-0010](./adr/ADR-0010-reports-storage-and-scheduled-scope.md) **Aceptado**, [ADR-0011](./adr/ADR-0011-asset-lifecycle-and-warranty-notices.md) **Aceptado**
+- **Sprint actual:** S7.4 (Activos) implementado y verificado (pytest, RLS live 12/12, E2E 6/6). ADR-0011 aprobado el 2026-12-06. S7.1 sigue pendiente de probarse en un Windows real (`S7-001`).
 - **Estado de Etapa 6:** `COMPLETED` con pendientes declarados: WinGet y parches en Windows real, `S6-004` y `S6-005`. Ver el [informe de cierre](./development/stage-6-closure-report.md).
 - **Estado de Etapa 5:** `COMPLETED` *(cierre aprobado por el usuario el 2026-12-04; ver [informe de cierre](./development/stage-5-closure-report.md))*
 - **Skill maestro activo:** `sofia-data-engineering`
@@ -21,7 +21,7 @@
 | **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`914cb52`). |
 | **5** | Automation Engine | `COMPLETED` | S5.1–S5.4 (Cerrados) | Aprobada por el usuario el 2026-12-04 (`c5b4d3f`). ADR-0007 sigue Propuesto. [Informe de cierre](./development/stage-5-closure-report.md). |
 | **6** | Software y Patch Management | `COMPLETED` | S6.1–S6.4 (Cerrados) | S6.1: inventario de software y Windows Update. S6.2: catálogo y despliegues WinGet (agente 0.5.0, migración `0007`). S6.3: despliegues de parches por KB/clasificación y sucursal, ventanas de mantenimiento y reinicio con aviso (agente 0.6.0, migración `0008`). S6.4: informe de cumplimiento por empresa/sucursal/equipo con CSV. Inventario verificado en Windows real; WinGet y parches pendientes de Windows real. Cerrada el 2026-12-05 al autorizar la Etapa 7, con los criterios 2 y 5 pendientes de Windows real. [Informe de cierre](./development/stage-6-closure-report.md). |
-| **7** | Gestión avanzada | `IN_PROGRESS` | S7.1, S7.2 y S7.3 (Implementados) | [Plan](./development/stage-7-plan.md): S7.1 red (SNMP con el agente 0.7.0 como sonda, ADR-0009 Aceptado, migración `0009`), S7.2 tickets/SLA (migración `0010`), S7.3 reportes (ADR-0010, migración `0011`), S7.4 activos, S7.5 Ansible, S7.6 SRE. |
+| **7** | Gestión avanzada | `IN_PROGRESS` | S7.1 a S7.4 (Implementados) | [Plan](./development/stage-7-plan.md): S7.1 red (SNMP con el agente 0.7.0 como sonda, ADR-0009 Aceptado, migración `0009`), S7.2 tickets/SLA (migración `0010`), S7.3 reportes (ADR-0010, migración `0011`), S7.4 activos (ADR-0011, migración `0012`), S7.5 Ansible, S7.6 SRE. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |
 
 ---
@@ -199,4 +199,27 @@ Reportes a demanda y programados en CSV y HTML imprimible ([ADR-0010](./adr/ADR-
   - CI de GitHub.
 - Pendientes conocidos: `S7-013` a `S7-019` en [KNOWN_ISSUES](./KNOWN_ISSUES.md) (sin envío por correo, disponibilidad aproximada por métricas, generación síncrona, entre otros).
 
-> **Próximo paso:** con aprobación, S7.4 (activos). Sigue pendiente probar la sonda de S7.1 en un Windows real (`S7-001`).
+
+## Etapa 7 — Sprint S7.4 (2026-12-06)
+
+Ciclo de vida de activos y avisos de garantía ([ADR-0011](./adr/ADR-0011-asset-lifecycle-and-warranty-notices.md), aceptado el 2026-12-06).
+
+- **Backend** (módulo `assets`, migración `0012` con RLS en `assets` y `asset_events`):
+  - activos con agente, equipos de red y activos sin agente: etiqueta única por empresa, categoría, fabricante, modelo, serie, sucursal, departamento, proveedor, fecha y coste de compra, garantía y notas;
+  - estados en stock, asignado, en reparación y retirado (final), con transiciones validadas. Asignado exige responsable (nombre y correo opcional); volver a stock o retirar lo limpia; en reparación lo conserva;
+  - enlace opcional y único con un equipo enrolado o un equipo de red; sin sucursal indicada hereda la del equipo; el departamento debe ser de la misma sucursal. Borrar el equipo conserva el activo (`ON DELETE SET NULL (columna)`);
+  - avisos de garantía: por vencer (30 días) o vencida, calculados al guardar y cada hora por Beat (`asset-warranty-sweep`); cada aviso entra una sola vez en el historial y la auditoría; un activo retirado no da avisos;
+  - un usuario restringido por sucursal solo ve y gestiona activos de sus sucursales y no puede crear activos sin sucursal;
+  - permisos `assets:read`, `assets:write` y `assets:manage` (borrar).
+- **Consola:** sección **Activos** con resumen (las tarjetas de garantía filtran la lista), filtros, alta y edición con selector de equipo enlazado, detalle con cambio de estado e historial.
+- **Verificado:**
+  - backend: `pytest tests` 60 pasadas y 11 omitidas (las RLS live sin PostgreSQL), `ruff`, `mypy` (114 archivos), `bandit`. `test_assets.py` cubre reglas de garantía, ciclo de vida, enlaces y duplicados, historial de cambios, barrido con reloj adelantado (cada aviso una vez), alcance por sucursal, roles y aislamiento entre empresas;
+  - RLS live 12/12 en PostgreSQL 16 con migraciones arriba, abajo y arriba (`test_rls_assets_isolation`: aislamiento, `WITH CHECK`, claves compuestas entre empresas, un activo por equipo, etiqueta única, `SET NULL (device_id)` y borrado en cascada del historial);
+  - consola: `lint`, `tsc`, `next build`;
+  - E2E Playwright 6/6. `stage7-assets.spec.ts` registra un portátil enlazado al agente (sucursal heredada, asignado, garantía a 10 días), lo pasa a reparación, lo edita, registra y retira un monitor sin agente, y filtra por garantía desde el resumen.
+- **No verificado:**
+  - la tarea horaria `asset-warranty-sweep` en el stack real: está registrada en el worker, pero la pasada E2E dura menos de una hora. El barrido se probó en pytest con el reloj adelantado;
+  - CI de GitHub.
+- Pendientes conocidos: `S7-020` a `S7-024` en [KNOWN_ISSUES](./KNOWN_ISSUES.md) (avisos solo en la consola, umbral fijo, fecha UTC, sin importación CSV).
+
+> **Próximo paso:** con aprobación, S7.5 (Ansible, requiere su propio ADR y un Linux de pruebas). Sigue pendiente `S7-001`.

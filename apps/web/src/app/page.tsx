@@ -6,6 +6,7 @@ import { finalizeSlug, SLUG_PATTERN, toSlugInput } from "@/lib/slug";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
+  Boxes,
   Building2,
   ClipboardList,
   LayoutDashboard,
@@ -47,6 +48,7 @@ import { PatchCompliancePanel } from "@/components/software/patch-compliance-pan
 import { NetworkPanel } from "@/components/network/network-panel";
 import { TicketsPanel } from "@/components/tickets/tickets-panel";
 import { ReportsPanel } from "@/components/reports/reports-panel";
+import { AssetsPanel } from "@/components/assets/assets-panel";
 
 type NavSection =
   | "dashboard"
@@ -58,6 +60,7 @@ type NavSection =
   | "network"
   | "tickets"
   | "reports"
+  | "assets"
   | "remote"
   | "automation"
   | "users"
@@ -473,6 +476,7 @@ export default function ConsoleHomePage() {
     { id: "network", label: "Red", icon: <Network className="h-4 w-4" /> },
     { id: "tickets", label: "Mesa de ayuda", icon: <LifeBuoy className="h-4 w-4" /> },
     { id: "reports", label: "Reportes", icon: <FileBarChart className="h-4 w-4" /> },
+    { id: "assets", label: "Activos", icon: <Boxes className="h-4 w-4" /> },
     { id: "remote", label: "Acceso Remoto", icon: <Terminal className="h-4 w-4" /> },
     { id: "automation", label: "Automatización", icon: <Zap className="h-4 w-4" /> },
     { id: "users", label: "Usuarios y RBAC", icon: <Users className="h-4 w-4" /> },
@@ -1141,6 +1145,27 @@ export default function ConsoleHomePage() {
                 accessToken={accessToken}
                 tenantId={activeTenantId}
                 hasPermission={hasPermission}
+              />
+            ))}
+
+          {section === "assets" &&
+            (!activeTenantId ? (
+              <Card title="Activos">
+                <p className="text-sm text-slate-600">
+                  Selecciona una empresa activa en la barra superior para gestionar sus activos.
+                </p>
+              </Card>
+            ) : !hasPermission("assets:read") ? (
+              <Card title="Activos">
+                <p className="text-sm text-slate-600">No tienes permiso para consultar activos.</p>
+              </Card>
+            ) : (
+              <AssetsPanel
+                key={activeTenantId}
+                accessToken={accessToken}
+                tenantId={activeTenantId}
+                canWrite={hasPermission("assets:write")}
+                canManage={hasPermission("assets:manage")}
               />
             ))}
 

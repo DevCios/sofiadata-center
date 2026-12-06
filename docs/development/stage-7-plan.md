@@ -1,6 +1,6 @@
 # Plan de la Etapa 7 — Gestión Avanzada
 
-- **Estado:** `IN_PROGRESS`. El usuario autorizó iniciarla y aprobó el plan el 2026-12-05. S7.1, S7.2 y S7.3 implementados (ver `PROJECT_STATUS.md`). S7.2 deja fuera los adjuntos (`S7-006`). S7.3 usa ADR-0010 (Aceptado el 2026-12-06).
+- **Estado:** `IN_PROGRESS`. El usuario autorizó iniciarla y aprobó el plan el 2026-12-05. S7.1 a S7.4 implementados (ver `PROJECT_STATUS.md`). S7.2 deja fuera los adjuntos (`S7-006`). S7.3 usa ADR-0010 (Aceptado el 2026-12-06) y S7.4, ADR-0011 (Aceptado el 2026-12-06).
 - **ADR asociado:** [ADR-0009](../adr/ADR-0009-network-monitoring-agent-probe.md), **Aceptado** (aprobado por el usuario el 2026-12-05).
 - **Etapa previa:** Etapa 6 cerrada con pendientes declarados (criterios 2 y 5 en Windows real). Ver su [informe de cierre](./stage-6-closure-report.md).
 

@@ -65,6 +65,8 @@
 | **Stage 7 S7.2 Playwright E2E (2026-12-05)** | `npx playwright test` con worker de Celery y Beat en el stack | `4 passed`; ticket desde alerta, ticket automático por Beat y ciclo de vida completo | `PASS` |
 | **Stage 7 S7.3 Reportes (2026-12-06)** | `pytest tests` + RLS live (PostgreSQL 16, migraciones arriba/abajo/arriba) | `56 passed, 11 skipped`, RLS `11 passed`; generadores, alcance, límites, programación una vez por periodo y purga | `PASS` |
 | **Stage 7 S7.3 Playwright E2E (2026-12-06)** | `npx playwright test` con worker de Celery y Beat en el stack | `5 passed`; reportes CSV y HTML generados, descargados y comprobados, y programación semanal | `PASS` |
+| **Stage 7 S7.4 Activos (2026-12-06)** | `pytest tests` + RLS live (PostgreSQL 16, migraciones arriba/abajo/arriba) | `60 passed, 11 skipped`, RLS `12 passed`; ciclo de vida, enlaces, avisos de garantía con reloj adelantado, alcance y aislamiento | `PASS` |
+| **Stage 7 S7.4 Playwright E2E (2026-12-06)** | `npx playwright test` con worker de Celery y Beat en el stack | `6 passed`; activos con y sin agente, reparación, edición, retiro y filtro de garantía | `PASS` |
 | **Stage 6 Playwright E2E (2026-12-05)** | `npx playwright test` en `tests/e2e` contra el stack desechable `sofia-e2e` (agente Windows simulado firmado) | `2 passed` (Etapa 1: login con enrolamiento MFA, empresa y auditoría; Etapa 6: cumplimiento, catálogo WinGet, ventana, despliegue de parches y bloqueo de autoaprobación) | `PASS` |
 
 ## 5. Cómo ejecutar el E2E de la consola (Playwright)

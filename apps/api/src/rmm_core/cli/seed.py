@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from rmm_core.config import get_settings
+from rmm_core.modules.assets import models as _assets_models  # noqa: F401
 from rmm_core.modules.audit.service import record_audit
 from rmm_core.modules.automation import models as _automation_models  # noqa: F401
 from rmm_core.modules.departments import models as _departments_models  # noqa: F401

@@ -56,6 +56,9 @@ SYSTEM_PERMISSIONS: tuple[PermissionSeed, ...] = (
     PermissionSeed("tickets:manage", "tickets", "Configurar el calendario laboral, los SLA y la automatización del Service Desk"),
     PermissionSeed("reports:read", "reports", "Generar, consultar y descargar reportes dentro de su alcance"),
     PermissionSeed("reports:manage", "reports", "Programar reportes y borrar reportes generados"),
+    PermissionSeed("assets:read", "assets", "Consultar activos, su historial y los avisos de garantía"),
+    PermissionSeed("assets:write", "assets", "Registrar activos, editarlos y cambiar su estado o responsable"),
+    PermissionSeed("assets:manage", "assets", "Borrar activos"),
 )
 
 ALL_PERMISSION_CODES = tuple(p.code for p in SYSTEM_PERMISSIONS)
@@ -104,6 +107,9 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "tickets:manage",
             "reports:read",
             "reports:manage",
+            "assets:read",
+            "assets:write",
+            "assets:manage",
         ),
     ),
     RoleSeed(
@@ -146,6 +152,9 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "tickets:manage",
             "reports:read",
             "reports:manage",
+            "assets:read",
+            "assets:write",
+            "assets:manage",
         ),
     ),
     RoleSeed(
@@ -172,6 +181,8 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "tickets:read",
             "tickets:write",
             "reports:read",
+            "assets:read",
+            "assets:write",
         ),
     ),
     RoleSeed(
@@ -191,6 +202,7 @@ SYSTEM_ROLES: tuple[RoleSeed, ...] = (
             "network:read",
             "tickets:read",
             "reports:read",
+            "assets:read",
         ),
     ),
 )

@@ -668,3 +668,77 @@ export interface ReportSchedule {
   last_status: string | null;
   last_error: string | null;
 }
+
+// --- Assets (S7.4) ----------------------------------------------------------------
+
+export type AssetCategory =
+  | "laptop"
+  | "desktop"
+  | "server"
+  | "network"
+  | "printer"
+  | "monitor"
+  | "phone"
+  | "peripheral"
+  | "other";
+export type AssetStatus = "in_stock" | "assigned" | "in_repair" | "retired";
+export type WarrantyState = "none" | "ok" | "expiring" | "expired";
+
+export interface AssetItem {
+  id: string;
+  asset_tag: string;
+  name: string;
+  category: AssetCategory;
+  manufacturer: string;
+  model: string;
+  serial_number: string;
+  status: AssetStatus;
+  site_id: string | null;
+  site_name: string | null;
+  department_id: string | null;
+  department_name: string | null;
+  device_id: string | null;
+  device_hostname: string | null;
+  network_device_id: string | null;
+  network_device_name: string | null;
+  assignee_name: string;
+  assignee_email: string;
+  supplier: string;
+  purchase_date: string | null;
+  purchase_cost: string | null;
+  warranty_expires_on: string | null;
+  warranty_state: WarrantyState;
+  warranty_days_left: number | null;
+  notes: string;
+  retired_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssetEventItem {
+  id: string;
+  kind: "created" | "updated" | "status_changed" | "warranty_expiring" | "warranty_expired";
+  author_name: string | null;
+  data: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface AssetDetail extends AssetItem {
+  events: AssetEventItem[];
+}
+
+export interface AssetSummary {
+  total: number;
+  by_status: Record<AssetStatus, number>;
+  warranty_expiring: number;
+  warranty_expired: number;
+  warranty_notice_days: number;
+}
+
+export interface AssetLinkCandidate {
+  kind: "device" | "network_device";
+  id: string;
+  name: string;
+  site_id: string | null;
+  site_name: string | null;
+}

@@ -847,3 +847,91 @@ def test_rls_reports_isolation() -> None:
             text("SELECT tenant_id, schedule_id FROM report_runs WHERE id = :id"), {"id": row("run", "a")}
         ).one()
         assert (str(kept[0]), kept[1]) == (ta, None)
+
+
+def test_rls_assets_isolation() -> None:
+    """S7.4: assets (with and without agent) and their history."""
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    ids = {k: {"a": str(uuid.uuid4()), "b": str(uuid.uuid4())} for k in ("tenant", "site", "dev", "asset", "event")}
+
+    def row(kind: str, side: str) -> str:
+        return ids[kind][side]
+
+    insert_asset = (
+        "INSERT INTO assets (id, tenant_id, asset_tag, name, site_id, device_id) "
+        "VALUES (:id, :tid, :tag, 'Portátil', :sid, :did)"
+    )
+    insert_event = "INSERT INTO asset_events (id, tenant_id, asset_id, kind) VALUES (:id, :tid, :aid, 'created')"
+    with migrator.begin() as conn:
+        for side in ("a", "b"):
+            tid = row("tenant", side)
+            conn.execute(
+                text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, 'Act RLS')"),
+                {"id": tid, "slug": f"act-rls-{side}-{tid[:8]}"},
+            )
+            conn.execute(
+                text("INSERT INTO sites (id, tenant_id, code, name) VALUES (:id, :tid, 'AC', 'Activos')"),
+                {"id": row("site", side), "tid": tid},
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO devices (id, tenant_id, site_id, hostname, os_family, public_key_ed25519, key_fingerprint) "
+                    "VALUES (:id, :tid, :sid, 'PC', 'windows', 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=', :fp)"
+                ),
+                {"id": row("dev", side), "tid": tid, "sid": row("site", side), "fp": uuid.uuid4().hex * 2},
+            )
+            conn.execute(
+                text(insert_asset),
+                {"id": row("asset", side), "tid": tid, "tag": "LAP-1", "sid": row("site", side), "did": row("dev", side)},
+            )
+            conn.execute(text(insert_event), {"id": row("event", side), "tid": tid, "aid": row("asset", side)})
+
+    tables = {"assets": "asset", "asset_events": "event"}
+
+    with app_engine.begin() as conn:
+        for table in tables:
+            assert conn.execute(text(f"SELECT count(*) FROM {table}")).scalar_one() == 0  # noqa: S608
+
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": row("tenant", "a")})
+        for table, kind in tables.items():
+            rows = [str(r[0]) for r in conn.execute(text(f"SELECT id FROM {table}")).all()]  # noqa: S608
+            assert rows == [row(kind, "a")], table
+
+    for table, kind in tables.items():
+        with pytest.raises(ProgrammingError), app_engine.begin() as conn:
+            conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+            conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": row("tenant", "a")})
+            conn.execute(
+                text(f"UPDATE {table} SET tenant_id = :other WHERE id = :id"),  # noqa: S608
+                {"other": row("tenant", "b"), "id": row(kind, "a")},
+            )
+
+    # Cross-tenant links, a second asset for the same device and a duplicate tag are rejected.
+    ta = row("tenant", "a")
+    cross = [
+        (insert_asset, {"tid": ta, "tag": "X1", "sid": row("site", "b"), "did": None}),
+        (insert_asset, {"tid": ta, "tag": "X2", "sid": None, "did": row("dev", "b")}),
+        (insert_asset, {"tid": ta, "tag": "X3", "sid": None, "did": row("dev", "a")}),
+        (insert_asset, {"tid": ta, "tag": "LAP-1", "sid": None, "did": None}),
+        (insert_event, {"tid": ta, "aid": row("asset", "b")}),
+    ]
+    for sql, params in cross:
+        with pytest.raises(IntegrityError), migrator.begin() as conn:
+            conn.execute(text(sql), {"id": str(uuid.uuid4()), **params})
+
+    # Deleting the device keeps the asset (tenant_id intact); deleting the asset removes its history.
+    with migrator.begin() as conn:
+        conn.execute(text("DELETE FROM devices WHERE id = :id"), {"id": row("dev", "a")})
+        kept = conn.execute(
+            text("SELECT tenant_id, device_id FROM assets WHERE id = :id"), {"id": row("asset", "a")}
+        ).one()
+        assert (str(kept[0]), kept[1]) == (ta, None)
+        conn.execute(text("DELETE FROM assets WHERE id = :id"), {"id": row("asset", "a")})
+        assert conn.execute(
+            text("SELECT count(*) FROM asset_events WHERE asset_id = :id"), {"id": row("asset", "a")}
+        ).scalar_one() == 0
