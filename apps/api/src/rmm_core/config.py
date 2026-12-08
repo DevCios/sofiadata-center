@@ -73,6 +73,8 @@ class Settings(BaseSettings):
     # Login brute-force protection
     max_failed_login_attempts: int = Field(default=5, alias="MAX_FAILED_LOGIN_ATTEMPTS")
     account_lockout_minutes: int = Field(default=15, alias="ACCOUNT_LOCKOUT_MINUTES")
+    # Console/API requests per verified user and minute (ADR-0013); nginx only caps per IP.
+    api_user_rate_limit_per_minute: int = Field(default=600, ge=1, alias="API_USER_RATE_LIMIT_PER_MINUTE")
 
     # Bootstrap seed (only used by seed CLI when DB has 0 users)
     bootstrap_admin_email: str = Field(default="admin@example.com", alias="BOOTSTRAP_ADMIN_EMAIL")

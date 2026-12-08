@@ -54,13 +54,17 @@ class ConflictError(DomainError):
 class RateLimitError(DomainError):
     status_code = status.HTTP_429_TOO_MANY_REQUESTS
     code = "RATE_LIMIT_EXCEEDED"
+    # Seconds the client should wait before retrying; sent as Retry-After.
+    retry_after_seconds = 60
 
 
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(DomainError)
     async def handle_domain_error(_request: Request, exc: DomainError) -> JSONResponse:
+        headers = {"Retry-After": str(exc.retry_after_seconds)} if isinstance(exc, RateLimitError) else None
         return JSONResponse(
             status_code=exc.status_code,
+            headers=headers,
             content={
                 "error": {
                     "code": exc.code,

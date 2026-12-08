@@ -88,3 +88,21 @@ def test_mfa_verify_is_rate_limited_per_user(
     blocked = _verify(client, challenge, fresh_totp(secret))
     assert blocked.status_code == 429
     assert blocked.json()["error"]["code"] == "RATE_LIMIT_EXCEEDED"
+
+
+def test_successful_mfa_logins_do_not_spend_the_guess_budget(
+    client: TestClient,
+    superadmin_credentials: dict[str, str],
+    fresh_totp,  # type: ignore[no-untyped-def]
+) -> None:
+    """Signing in often (several tabs, devices or test suites) never locks the user out."""
+    secret, _ = _enrol(client, superadmin_credentials, fresh_totp)
+    for _ in range(8):
+        ok = _verify(client, _challenge(client, superadmin_credentials), fresh_totp(secret))
+        assert ok.status_code == 200, ok.text
+
+    # Wrong codes still do: after five failures even a correct code is refused.
+    challenge = _challenge(client, superadmin_credentials)
+    for _ in range(5):
+        assert _verify(client, challenge, "000000").status_code == 401
+    assert _verify(client, challenge, fresh_totp(secret)).status_code == 429

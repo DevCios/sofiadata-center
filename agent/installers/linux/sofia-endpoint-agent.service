@@ -1,0 +1,26 @@
+# Unidad de systemd de ejemplo para el agente de SOFIA DATA en Linux (ADR-0012).
+# Ver installers/linux/README.md. No es un paquete: revísela antes de usarla.
+[Unit]
+Description=SOFIA DATA endpoint agent
+Documentation=file:///usr/local/share/doc/sofia-endpoint-agent/README.md
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+# Corre como root: los playbooks aprobados administran el propio equipo.
+User=root
+EnvironmentFile=/etc/sofia-endpoint-agent/agent.env
+ExecStart=/usr/local/bin/endpoint-agent --state-dir /var/lib/rmm-endpoint-agent
+Restart=on-failure
+RestartSec=15
+# La identidad del equipo (clave privada) vive aquí, solo legible por root.
+StateDirectory=rmm-endpoint-agent
+StateDirectoryMode=0700
+UMask=0077
+# Al detener el servicio, se detienen también los playbooks en curso.
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

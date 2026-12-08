@@ -42,15 +42,15 @@ class AutomationScript(Base, TimestampMixin):
     )
 
 
-# Job kinds (ADR-0008). "script" runs a library script; "software" and "patch" run a typed
-# action built by the software module (WinGet or Windows Update), never a script.
-JOB_KINDS = ("script", "software", "patch")
+# Job kinds (ADR-0008, ADR-0012). "script" runs a library script; "software", "patch" and
+# "ansible" run a typed action (WinGet, Windows Update or a signed Ansible playbook).
+JOB_KINDS = ("script", "software", "patch", "ansible")
 
 
 class AutomationJob(Base, TimestampMixin):
     __tablename__ = "automation_jobs"
     __table_args__ = (
-        CheckConstraint("kind IN ('script', 'software', 'patch')", name="ck_automation_jobs_kind"),
+        CheckConstraint("kind IN ('script', 'software', 'patch', 'ansible')", name="ck_automation_jobs_kind"),
         CheckConstraint(
             "(kind = 'script') = (script_id IS NOT NULL)", name="ck_automation_jobs_script_matches_kind"
         ),
@@ -110,3 +110,23 @@ class AutomationJobRun(Base, TimestampMixin):
     result: Mapped[dict[str, Any]] = mapped_column(JSONBVariant, nullable=False, default=dict)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AutomationPlaybook(Base, TimestampMixin):
+    """A single-file Ansible playbook run locally by Linux agents (ADR-0012)."""
+
+    __tablename__ = "automation_playbooks"
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid7)
+    tenant_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("tenants.id", ondelete="RESTRICT"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    sha256_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    variables_schema: Mapped[dict[str, Any]] = mapped_column(JSONBVariant, nullable=False, default=dict)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=900)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )

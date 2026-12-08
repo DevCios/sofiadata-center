@@ -43,6 +43,7 @@ import type {
 import { AsyncState, Button, Card, Input, StatusBadge } from "@/components/ui/primitives";
 import { DeviceSoftwarePanel } from "@/components/software/device-software-panel";
 import { SoftwareDeploymentsPanel } from "@/components/software/software-deployments-panel";
+import { AnsiblePanel } from "@/components/automation/ansible-panel";
 import { PatchDeploymentsPanel } from "@/components/software/patch-deployments-panel";
 import { PatchCompliancePanel } from "@/components/software/patch-compliance-panel";
 import { NetworkPanel } from "@/components/network/network-panel";
@@ -1518,6 +1519,15 @@ export default function ConsoleHomePage() {
                   </div>
                 )}
               </Card>
+              {activeTenantId && hasPermission("automation:read") && (
+                <AnsiblePanel
+                  accessToken={accessToken}
+                  tenantId={activeTenantId}
+                  currentUserId={user?.id ?? null}
+                  canWrite={hasPermission("automation:write")}
+                  canApprove={hasPermission("automation:approve")}
+                />
+              )}
             </div>
           )}
 

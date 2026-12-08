@@ -50,6 +50,8 @@ jobs:
           for i in $(seq 1 30); do docker logs snmpd-e2e 2>&1 | grep -q NET-SNMP && break; sleep 2; done
           echo "E2E_SNMP_TARGET=$(docker inspect -f '{{(index .NetworkSettings.Networks "sofia-e2e_edge_net").IPAddress}}' snmpd-e2e)" >> "$GITHUB_ENV"
 
+      # S7.5: the agent runs Ansible playbooks with the ansible-core installed in
+      # the Playwright container (core only, no extra collections).
       - name: Run Playwright
         run: |
           docker run --rm --ipc=host \
@@ -60,7 +62,7 @@ jobs:
             -e E2E_AGENT_BIN=/e2e/.bin/endpoint-agent \
             -e E2E_SNMP_TARGET \
             mcr.microsoft.com/playwright:v1.49.1-noble \
-            sh -c "npm ci --no-audit --no-fund && npx tsc --noEmit && npx playwright test"
+            sh -c "apt-get update -qq && apt-get install -y -qq --no-install-recommends ansible-core && npm ci --no-audit --no-fund && npx tsc --noEmit && npx playwright test"
 
       - name: Upload report
         if: failure()

@@ -2,8 +2,8 @@
 
 - **Última actualización:** 2026-12-06
 - **Etapa activa:** Etapa 7 — Gestión Avanzada (`IN_PROGRESS`; iniciada por el usuario el 2026-12-05)
-- **Plan de etapa:** [stage-7-plan.md](./development/stage-7-plan.md) · [ADR-0009](./adr/ADR-0009-network-monitoring-agent-probe.md) **Aceptado**, [ADR-0010](./adr/ADR-0010-reports-storage-and-scheduled-scope.md) **Aceptado**, [ADR-0011](./adr/ADR-0011-asset-lifecycle-and-warranty-notices.md) **Aceptado**
-- **Sprint actual:** S7.4 (Activos) implementado y verificado (pytest, RLS live 12/12, E2E 6/6). ADR-0011 aprobado el 2026-12-06. S7.1 sigue pendiente de probarse en un Windows real (`S7-001`).
+- **Plan de etapa:** [stage-7-plan.md](./development/stage-7-plan.md) · [ADR-0009](./adr/ADR-0009-network-monitoring-agent-probe.md) **Aceptado**, [ADR-0010](./adr/ADR-0010-reports-storage-and-scheduled-scope.md) **Aceptado**, [ADR-0011](./adr/ADR-0011-asset-lifecycle-and-warranty-notices.md) **Aceptado**, [ADR-0012](./adr/ADR-0012-linux-automation-with-ansible.md) **Aceptado**
+- **Sprint actual:** S7.5 (Ansible en Linux) implementado (ADR-0012 aprobado el 2026-12-06): pytest, RLS live 13/13, `go test` y E2E de Ansible con ansible-core real en verde; suite E2E completa 7/7 tras el límite por usuario (ADR-0013, 2026-12-07); sin probar en un Linux real (`S7-025`). S7.1 sigue pendiente de probarse en un Windows real (`S7-001`).
 - **Estado de Etapa 6:** `COMPLETED` con pendientes declarados: WinGet y parches en Windows real, `S6-004` y `S6-005`. Ver el [informe de cierre](./development/stage-6-closure-report.md).
 - **Estado de Etapa 5:** `COMPLETED` *(cierre aprobado por el usuario el 2026-12-04; ver [informe de cierre](./development/stage-5-closure-report.md))*
 - **Skill maestro activo:** `sofia-data-engineering`
@@ -21,7 +21,7 @@
 | **4** | Remote Access | `COMPLETED` | S4.1–S4.4 (Cerrados) | Aprobada por el usuario el 2026-12-03 (`914cb52`). |
 | **5** | Automation Engine | `COMPLETED` | S5.1–S5.4 (Cerrados) | Aprobada por el usuario el 2026-12-04 (`c5b4d3f`). ADR-0007 sigue Propuesto. [Informe de cierre](./development/stage-5-closure-report.md). |
 | **6** | Software y Patch Management | `COMPLETED` | S6.1–S6.4 (Cerrados) | S6.1: inventario de software y Windows Update. S6.2: catálogo y despliegues WinGet (agente 0.5.0, migración `0007`). S6.3: despliegues de parches por KB/clasificación y sucursal, ventanas de mantenimiento y reinicio con aviso (agente 0.6.0, migración `0008`). S6.4: informe de cumplimiento por empresa/sucursal/equipo con CSV. Inventario verificado en Windows real; WinGet y parches pendientes de Windows real. Cerrada el 2026-12-05 al autorizar la Etapa 7, con los criterios 2 y 5 pendientes de Windows real. [Informe de cierre](./development/stage-6-closure-report.md). |
-| **7** | Gestión avanzada | `IN_PROGRESS` | S7.1 a S7.4 (Implementados) | [Plan](./development/stage-7-plan.md): S7.1 red (SNMP con el agente 0.7.0 como sonda, ADR-0009 Aceptado, migración `0009`), S7.2 tickets/SLA (migración `0010`), S7.3 reportes (ADR-0010, migración `0011`), S7.4 activos (ADR-0011, migración `0012`), S7.5 Ansible, S7.6 SRE. |
+| **7** | Gestión avanzada | `IN_PROGRESS` | S7.1 a S7.5 (Implementados) | [Plan](./development/stage-7-plan.md): S7.1 red (SNMP con el agente 0.7.0 como sonda, ADR-0009 Aceptado, migración `0009`), S7.2 tickets/SLA (migración `0010`), S7.3 reportes (ADR-0010, migración `0011`), S7.4 activos (ADR-0011, migración `0012`), S7.5 Ansible (ADR-0012, migración `0013`, agente 0.8.0), S7.6 SRE. |
 | **8** | SOFIA DATA SECURITY | `PENDING` | — | Wazuh + Microsoft Defender (excluido del MVP RMM). |
 
 ---
@@ -222,4 +222,46 @@ Ciclo de vida de activos y avisos de garantía ([ADR-0011](./adr/ADR-0011-asset-
   - CI de GitHub.
 - Pendientes conocidos: `S7-020` a `S7-024` en [KNOWN_ISSUES](./KNOWN_ISSUES.md) (avisos solo en la consola, umbral fijo, fecha UTC, sin importación CSV).
 
-> **Próximo paso:** con aprobación, S7.5 (Ansible, requiere su propio ADR y un Linux de pruebas). Sigue pendiente `S7-001`.
+## Etapa 7 — Sprint S7.5 (2026-12-06)
+
+Automatización Linux con Ansible como job tipado y firmado ([ADR-0012](./adr/ADR-0012-linux-automation-with-ansible.md), aceptado el 2026-12-06). Los playbooks salen de la biblioteca de SOFIA DATA, no de `ansible-pull` desde Git.
+
+- **Backend** (módulo `automation`, migración `0013_stage7_ansible_playbooks` con RLS en `automation_playbooks`):
+  - biblioteca de playbooks: un solo YAML de hasta 256 KB, con SHA-256, esquema de variables y límite de tiempo. Solo `localhost`, `all` o `127.0.0.1`; sin roles, `include_*`, `import_*`, `vars_files` ni `vars_prompt`;
+  - `kind` `ansible` (`POST /automation/ansible-jobs`): solo equipos Linux con agente 0.8.0 (los anteriores fallan cerrado); variables validadas; aprobación de otra persona siempre, también en simulación;
+  - el payload firmado lleva el playbook, su SHA-256 y las variables. Un resultado que no describe el playbook aprobado marca la ejecución como fallida;
+  - `GET /automation/jobs?kind=` para filtrar por tipo.
+- **Agente 0.8.0:**
+  - `ansible-playbook -i localhost, -c local` con argumentos fijos, sin shell y con las variables en un JSON temporal;
+  - `HOME` y directorio temporales (0700), y variables `ANSIBLE_*` del entorno descartadas;
+  - resumen `PLAY RECAP` y tareas fallidas;
+  - `ansible_unavailable` si falta Ansible (nunca lo instala) y `unsupported_os` fuera de Linux.
+  - Unidad de systemd de ejemplo en `agent/installers/linux/`.
+- **Consola:** en Automatización, biblioteca de playbooks, formulario de ejecución (equipos Linux, variables tipadas, simulación) y ejecuciones con aprobación y resumen por equipo.
+- **Ajuste respecto al ADR:** el callback `json` de Ansible es de la colección `ansible.posix` y no viene en `ansible-core`. El agente lee la salida estándar, que sí viene en el núcleo. Queda anotado en el ADR.
+- **Verificado:**
+  - backend: `pytest tests` 62 pasadas y 13 omitidas (las RLS live sin PostgreSQL), `ruff`, `mypy` (115 archivos), `bandit`. `test_ansible.py` cubre reglas del playbook y variables, biblioteca y aislamiento, solo Linux, aprobación de otra persona, payload firmado, agente antiguo fallando cerrado, resultado aceptado y resultado falsificado rechazado, filtro por tipo y permisos;
+  - RLS live 13/13 en PostgreSQL 16 con migraciones arriba, abajo y arriba (`test_rls_ansible_playbooks_isolation`);
+  - agente: `go vet`, `go test ./...` y compilación Windows. `ansible_test.go` usa un `ansible-playbook` simulado (argumentos, archivo de variables, permisos, entorno, fallos, límites y tiempo agotado). `ansible_integration_test.go` pasó con ansible-core 2.19.11 real (Debian): simulación sin escritura, ejecución real con metacaracteres intactos, fallo en bucle y fallo ignorado;
+  - consola: `lint`, `tsc`, `next build`;
+  - E2E `stage7-ansible.spec.ts` con el agente real y ansible-core 2.16.3 real (Ubuntu 24.04, solo el núcleo). Recorre biblioteca, rechazo de un playbook remoto, petición, bloqueo de autoaprobación, aprobación por otra persona, resultado en la consola y archivo escrito en disco.
+- **No verificado / con incidencias:**
+  - una máquina Linux real con systemd (`S7-025`);
+  - la suite E2E completa no pasó entera el 2026-12-06: en las 3 pasadas hubo `503` del límite de nginx en otras suites (`S7-031`, resuelto el 2026-12-07 con ADR-0013; ver abajo). La de Ansible pasó en la tercera; en las dos primeras agotó su tiempo porque la prueba buscaba un botón que el panel ya había cambiado (en la segunda, la captura muestra la ejecución real terminada y correcta);
+  - CI de GitHub.
+- Pendientes conocidos: `S7-025` a `S7-031` en [KNOWN_ISSUES](./KNOWN_ISSUES.md).
+
+## Límite de peticiones por usuario (2026-12-07)
+
+Resuelve `S7-031` con la opción que eligió el usuario, limitar por usuario ([ADR-0013](./adr/ADR-0013-per-user-api-rate-limit.md)).
+
+- **API:** límite de 600 peticiones por minuto por usuario verificado, contado después de comprobar la firma del token y antes de consultar la base de datos. Se configura con `API_USER_RATE_LIMIT_PER_MINUTE` y responde `429` con `Retry-After`. Los agentes siguen limitados por equipo, como antes.
+- **nginx** (desarrollo y producción): queda solo como tope contra inundaciones por IP: `/api/` a 1200 por minuto con ráfaga de 300, y `/api/v1/auth/` a 30 por minuto con ráfaga de 20. Responde `429` en vez de `503`.
+- **MFA:** el presupuesto de 5 intentos por usuario cada 5 minutos ahora solo cuenta códigos incorrectos (antes también contaba los aciertos y bloqueaba a quien iniciaba sesión a menudo), con un tope atómico de 30 intentos para acotar intentos en paralelo.
+- **Verificado:**
+  - `pytest tests`: 64 pasadas y 13 omitidas, más `ruff`, `mypy` y `bandit`. `test_rate_limit_per_user.py` prueba que dos usuarios desde la misma IP tienen cupos separados, el `429` con `Retry-After`, y que un token falso no consume cupo. `test_mfa_recovery.py` prueba que 8 inicios de sesión correctos no bloquean y que 5 fallos sí;
+  - `nginx -t` con la configuración nueva;
+  - E2E completa en un stack limpio: **7/7**, sin ningún `429` ni `503` en nginx.
+- **No verificado:** carga real con muchos agentes detrás de una IP, y CI de GitHub.
+
+> **Próximo paso:** con aprobación, S7.6 (SRE). Siguen pendientes `S7-001` y `S7-025`.

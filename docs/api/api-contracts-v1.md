@@ -49,7 +49,7 @@ Todas las colecciones usan paginación explícita y acotada (`page_size` por def
 }
 ```
 
-Códigos HTTP estandarizados: `200`, `201`, `204`, `400` (validación negocio), `401` (no autenticado / token inválido), `403` (RBAC o tenant denegado), `404` (no encontrado o aislado por tenant para evitar enumeración), `409` (conflicto/unicidad/idempotencia), `422` (validación Pydantic), `429` (rate limit), `500` (error interno sin filtrar stacktrace).
+Códigos HTTP estandarizados: `200`, `201`, `204`, `400` (validación negocio), `401` (no autenticado / token inválido), `403` (RBAC o tenant denegado), `404` (no encontrado o aislado por tenant para evitar enumeración), `409` (conflicto/unicidad/idempotencia), `422` (validación Pydantic), `429` (rate limit, con `Retry-After`; por usuario en la API y por IP en NGINX, ADR-0013), `500` (error interno sin filtrar stacktrace).
 
 ---
 

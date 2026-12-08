@@ -11,13 +11,21 @@ from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from rmm_core.modules.audit.service import record_audit
-from rmm_core.modules.automation.models import AutomationJob, AutomationJobRun, AutomationScript
+from rmm_core.modules.automation.models import (
+    AutomationJob,
+    AutomationJobRun,
+    AutomationPlaybook,
+    AutomationScript,
+)
 from rmm_core.modules.automation.schemas import (
     AgentJobResultRequest,
     AgentPolledJobOut,
+    AnsibleJobCreate,
     JobCreate,
     JobOut,
     JobRunOut,
+    PlaybookCreate,
+    PlaybookOut,
     ScriptCreate,
     ScriptOut,
 )
@@ -30,7 +38,7 @@ from rmm_core.modules.devices.models import Device
 from rmm_core.modules.devices.scope import apply_device_scope
 from rmm_core.modules.identity.dependencies import require_permission
 from rmm_core.modules.monitoring.router import _authenticate_agent_request
-from rmm_core.shared import job_signing, patching, winget
+from rmm_core.shared import ansible, job_signing, patching, winget
 from rmm_core.shared.db import get_db
 from rmm_core.shared.errors import AuthorizationError, ConflictError, DomainError, NotFoundError
 from rmm_core.shared.http import client_ip
@@ -96,6 +104,16 @@ def _sign_dispatch(
             # The agent never reboots after the approved window closes.
             "reboot_deadline": int(window_end.timestamp()) if (window_end and reboot != "never") else 0,
         }
+    elif job.kind == "ansible":
+        # The approved playbook snapshot travels inside the signature (ADR-0012).
+        payload["script_name"] = job.name
+        payload["ansible"] = {
+            "playbook_name": job.action.get("playbook_name", ""),
+            "body": job.action.get("body", ""),
+            "sha256": job.action.get("sha256", ""),
+            "check_mode": bool(job.action.get("check_mode", False)),
+            "variables": job.action.get("variables") or {},
+        }
     else:
         if script is None:
             raise DomainError("Script del job no encontrado.", code="SCRIPT_NOT_FOUND")
@@ -113,8 +131,16 @@ def _sign_dispatch(
 
 
 # Oldest agent that understands each typed job kind.
-_MIN_AGENT_VERSION = {"software": winget.MIN_AGENT_VERSION, "patch": patching.MIN_AGENT_VERSION}
-_KIND_LABEL = {"software": "acciones de software", "patch": "instalación de parches"}
+_MIN_AGENT_VERSION = {
+    "software": winget.MIN_AGENT_VERSION,
+    "patch": patching.MIN_AGENT_VERSION,
+    "ansible": ansible.MIN_AGENT_VERSION,
+}
+_KIND_LABEL = {
+    "software": "acciones de software",
+    "patch": "instalación de parches",
+    "ansible": "playbooks de Ansible",
+}
 
 
 def _agent_supports(kind: str, agent_version: str) -> bool:
@@ -218,6 +244,180 @@ def create_script(
 
 
 # =============================================================================
+# Ansible playbooks for Linux endpoints (ADR-0012)
+# =============================================================================
+
+
+def _get_playbook(db: Session, tenant_id: uuid.UUID, playbook_id: uuid.UUID) -> AutomationPlaybook:
+    playbook = db.execute(
+        select(AutomationPlaybook).where(AutomationPlaybook.id == playbook_id, AutomationPlaybook.tenant_id == tenant_id)
+    ).scalar_one_or_none()
+    if playbook is None:
+        raise NotFoundError("Playbook no encontrado en este tenant.", code="PLAYBOOK_NOT_FOUND")
+    return playbook
+
+
+@router.get("/automation/playbooks", response_model=PaginatedResponse[PlaybookOut])
+def list_playbooks(
+    params: PageParams = Depends(),
+    ctx: SecurityContext = Depends(require_permission("automation:read", require_tenant=True)),
+    db: Session = Depends(get_db),
+) -> PaginatedResponse[PlaybookOut]:
+    tenant_id = ctx.require_tenant_id()
+    base = select(AutomationPlaybook).where(AutomationPlaybook.tenant_id == tenant_id)
+    total = int(db.execute(select(func.count()).select_from(base.subquery())).scalar_one())
+    rows = db.execute(
+        base.order_by(desc(AutomationPlaybook.created_at)).offset(params.offset).limit(params.page_size)
+    ).scalars()
+    return build_paginated([PlaybookOut.model_validate(r) for r in rows], total, params)
+
+
+@router.post("/automation/playbooks", response_model=PlaybookOut, status_code=status.HTTP_201_CREATED)
+def create_playbook(
+    payload: PlaybookCreate,
+    request: Request,
+    ctx: SecurityContext = Depends(require_permission("automation:write", require_tenant=True)),
+    db: Session = Depends(get_db),
+) -> PlaybookOut:
+    tenant_id = ctx.require_tenant_id()
+    try:
+        plays = ansible.validate_playbook(payload.body)
+        ansible.validate_variables_schema(payload.variables_schema)
+    except ansible.PlaybookError as exc:
+        raise DomainError(str(exc), code="INVALID_PLAYBOOK") from exc
+    digest = hashlib.sha256(payload.body.encode("utf-8")).hexdigest()
+    playbook = AutomationPlaybook(
+        tenant_id=tenant_id,
+        name=payload.name.strip(),
+        description=payload.description.strip(),
+        body=payload.body,
+        sha256_hash=digest,
+        variables_schema=payload.variables_schema,
+        timeout_seconds=payload.timeout_seconds,
+        created_by_user_id=ctx.user_id,
+    )
+    db.add(playbook)
+    db.flush()
+    record_audit(
+        db,
+        action="automation.playbook_created",
+        resource_type="automation_playbook",
+        resource_id=playbook.id,
+        tenant_id=tenant_id,
+        actor_id=ctx.user_id,
+        ip_address=client_ip(request),
+        metadata={"name": playbook.name, "sha256": digest, "plays": plays},
+    )
+    db.flush()
+    db.refresh(playbook)
+    result = PlaybookOut.model_validate(playbook)
+    db.commit()
+    return result
+
+
+@router.get("/automation/playbooks/{playbook_id}", response_model=PlaybookOut)
+def get_playbook(
+    playbook_id: uuid.UUID,
+    ctx: SecurityContext = Depends(require_permission("automation:read", require_tenant=True)),
+    db: Session = Depends(get_db),
+) -> PlaybookOut:
+    return PlaybookOut.model_validate(_get_playbook(db, ctx.require_tenant_id(), playbook_id))
+
+
+@router.post("/automation/ansible-jobs", response_model=JobOut, status_code=status.HTTP_201_CREATED)
+def create_ansible_job(
+    payload: AnsibleJobCreate,
+    request: Request,
+    ctx: SecurityContext = Depends(require_permission("automation:write", require_tenant=True)),
+    db: Session = Depends(get_db),
+) -> JobOut:
+    tenant_id = ctx.require_tenant_id()
+    playbook = _get_playbook(db, tenant_id, payload.playbook_id)
+    try:
+        variables = ansible.validate_variables(playbook.variables_schema, payload.variables)
+    except ansible.PlaybookError as exc:
+        raise DomainError(str(exc), code="INVALID_PLAYBOOK_VARIABLES") from exc
+
+    unique_ids = list(dict.fromkeys(payload.device_ids))
+    devices = list(
+        db.execute(
+            apply_device_scope(
+                select(Device).where(
+                    Device.tenant_id == tenant_id,
+                    Device.id.in_(unique_ids),
+                    Device.revoked_at.is_(None),
+                    Device.status != "revoked",
+                ),
+                ctx,
+                Device.id,
+            )
+        ).scalars()
+    )
+    if len(devices) != len(unique_ids):
+        raise DomainError(
+            "Uno o más dispositivos objetivo no existen, pertenecen a otro tenant o están revocados.",
+            code="INVALID_TARGET_DEVICES",
+        )
+    not_linux = sorted(d.hostname for d in devices if d.os_family != "linux")
+    if not_linux:
+        raise DomainError(
+            f"Los playbooks de Ansible solo se ejecutan en Linux: {', '.join(not_linux)}.",
+            code="UNSUPPORTED_TARGET_OS",
+        )
+
+    scheduled_for = payload.scheduled_for
+    if scheduled_for is not None and scheduled_for.tzinfo is None:
+        scheduled_for = scheduled_for.replace(tzinfo=timezone.utc)
+    mode = "Simulación" if payload.check_mode else "Ansible"
+    # Every playbook run, check mode included, needs a second person (ADR-0012).
+    job = AutomationJob(
+        tenant_id=tenant_id,
+        kind="ansible",
+        script_id=None,
+        action={
+            "playbook_id": str(playbook.id),
+            "playbook_name": playbook.name,
+            "body": playbook.body,
+            "sha256": playbook.sha256_hash,
+            "check_mode": payload.check_mode,
+            "variables": variables,
+        },
+        name=f"{mode}: {playbook.name}"[:160],
+        parameters={},
+        status="awaiting_approval",
+        requires_approval=True,
+        max_concurrency=payload.max_concurrency,
+        timeout_seconds=playbook.timeout_seconds,
+        scheduled_for=scheduled_for,
+        created_by_user_id=ctx.user_id,
+    )
+    db.add(job)
+    db.flush()
+    for dev in devices:
+        db.add(AutomationJobRun(tenant_id=tenant_id, job_id=job.id, device_id=dev.id, status="pending"))
+    record_audit(
+        db,
+        action="automation.ansible_job_created",
+        resource_type="automation_job",
+        resource_id=job.id,
+        tenant_id=tenant_id,
+        actor_id=ctx.user_id,
+        ip_address=client_ip(request),
+        metadata={
+            "playbook_id": str(playbook.id),
+            "sha256": playbook.sha256_hash,
+            "check_mode": payload.check_mode,
+            "target_count": len(devices),
+        },
+    )
+    db.flush()
+    db.refresh(job)
+    result = JobOut.model_validate(job)
+    db.commit()
+    return result
+
+
+# =============================================================================
 # Job Dispatcher, Policy & Approval Engine Endpoints
 # =============================================================================
 
@@ -226,6 +426,7 @@ def create_script(
 def list_jobs(
     params: PageParams = Depends(),
     status_filter: str | None = Query(default=None, alias="status"),
+    kind: str | None = Query(default=None, pattern="^(script|software|patch|ansible)$"),
     ctx: SecurityContext = Depends(require_permission("automation:read", require_tenant=True)),
     db: Session = Depends(get_db),
 ) -> PaginatedResponse[JobOut]:
@@ -237,6 +438,9 @@ def list_jobs(
     if status_filter:
         stmt = stmt.where(AutomationJob.status == status_filter)
         count_stmt = count_stmt.where(AutomationJob.status == status_filter)
+    if kind:
+        stmt = stmt.where(AutomationJob.kind == kind)
+        count_stmt = count_stmt.where(AutomationJob.kind == kind)
     total = int(db.execute(count_stmt).scalar_one())
     rows = list(
         db.execute(stmt.order_by(desc(AutomationJob.created_at)).offset(params.offset).limit(params.page_size)).scalars()
@@ -636,6 +840,19 @@ async def report_agent_job_result(
             run.result = {}
         else:
             run.result = {"patch": payload.patch.model_dump(mode="json")}
+    elif job is not None and job.kind == "ansible":
+        outcome_a = payload.ansible
+        if outcome_a is None or (
+            outcome_a.sha256 != job.action.get("sha256")
+            or outcome_a.check_mode != bool(job.action.get("check_mode", False))
+        ):
+            # A result that does not describe the approved playbook cannot be trusted.
+            run.status = "failed"
+            mismatch = "Resultado de Ansible ausente o no coincide con el playbook aprobado."
+            run.stderr = f"{run.stderr}\n{mismatch}" if run.stderr else mismatch
+            run.result = {}
+        else:
+            run.result = {"ansible": outcome_a.model_dump(mode="json")}
 
     if job is not None:
         refresh_job_aggregate_status(db, job)

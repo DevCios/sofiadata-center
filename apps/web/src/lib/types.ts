@@ -253,6 +253,50 @@ export interface AutomationJobItem {
   created_at: string;
 }
 
+// Etapa 7 / S7.5 — Ansible playbooks for Linux endpoints (ADR-0012)
+export type AnsibleVariableType = "string" | "integer" | "number" | "boolean";
+
+export interface AnsibleVariableSpec {
+  type?: AnsibleVariableType;
+  required?: boolean;
+  description?: string;
+}
+
+export interface AnsiblePlaybookItem {
+  id: string;
+  name: string;
+  description: string;
+  body: string;
+  sha256_hash: string;
+  variables_schema: Record<string, AnsibleVariableSpec>;
+  timeout_seconds: number;
+  created_by_user_id: string | null;
+  created_at: string;
+}
+
+export interface AnsibleOutcome {
+  code: string;
+  sha256: string;
+  check_mode: boolean;
+  ansible_version: string;
+  stats: { ok: number; changed: number; failed: number; unreachable: number; skipped: number };
+  failed_tasks: { task: string; message: string }[];
+  error: string;
+}
+
+export interface AutomationJobRunItem {
+  id: string;
+  job_id: string;
+  device_id: string;
+  status: string;
+  exit_code: number | null;
+  stdout: string;
+  stderr: string;
+  result: { ansible?: AnsibleOutcome } & Record<string, unknown>;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
 // Etapa 6 / S6.1 — software inventory and Windows Update state
 export interface SoftwareItem {
   name: string;

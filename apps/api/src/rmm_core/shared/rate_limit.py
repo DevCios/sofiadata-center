@@ -66,6 +66,41 @@ class RuntimeStateStore:
             # Fail-open on transient Redis outage only for rate-limit counter; DB enforces lockout
             return True
 
+    def failures_exceeded(self, key: str, *, limit: int) -> bool:
+        """True when `record_failure` was called `limit` times in the current window."""
+        namespaced = f"rl:{key}"
+        if self._use_memory:
+            count, expires = self._mem_counters.get(namespaced, (0, 0.0))
+            return time.time() <= expires and count >= limit
+        if self._client is None:
+            return False
+        try:
+            value = self._client.get(namespaced)
+            return int(str(value or 0)) >= limit
+        except Exception:
+            # Same fail-open policy as check_rate_limit; the DB lockout still applies.
+            return False
+
+    def record_failure(self, key: str, *, window_seconds: int) -> None:
+        """Count one failed attempt; the window starts at the first failure."""
+        namespaced = f"rl:{key}"
+        if self._use_memory:
+            now = time.time()
+            count, expires = self._mem_counters.get(namespaced, (0, now + window_seconds))
+            if now > expires:
+                count, expires = 0, now + window_seconds
+            self._mem_counters[namespaced] = (count + 1, expires)
+            return
+        if self._client is None:
+            return
+        try:
+            pipe = self._client.pipeline()
+            pipe.incr(namespaced)
+            pipe.expire(namespaced, window_seconds, nx=True)
+            pipe.execute()
+        except Exception:
+            return
+
     def revoke_session_id(self, session_id: uuid.UUID, ttl_seconds: int) -> None:
         key = f"revoked_sid:{session_id}"
         if self._use_memory:

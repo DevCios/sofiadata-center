@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from rmm_core.config import get_settings
 from rmm_core.modules.audit.service import record_audit
 from rmm_core.modules.identity.models import UserSession
 from rmm_core.modules.tenants.models import Tenant
@@ -19,6 +20,7 @@ from rmm_core.shared.errors import (
     AuthorizationError,
     DomainError,
     NotFoundError,
+    RateLimitError,
 )
 from rmm_core.shared.http import client_ip
 from rmm_core.shared.rate_limit import get_state_store
@@ -56,6 +58,13 @@ def get_security_context(
     store = get_state_store()
     if store.is_session_revoked(session_id):
         raise AuthenticationError("Sesión revocada.", code="SESSION_REVOKED")
+
+    # Per verified user, not per IP (ADR-0013): people and agents behind the same
+    # NAT do not share a quota, and forged tokens never reach this point.
+    if not store.check_rate_limit(
+        f"user_api:{user_id}", limit=get_settings().api_user_rate_limit_per_minute, window_seconds=60
+    ):
+        raise RateLimitError("Demasiadas peticiones de este usuario. Espere un minuto.")
 
     session = db.execute(select(UserSession).where(UserSession.id == session_id)).scalar_one_or_none()
     if session is None or session.revoked_at is not None:

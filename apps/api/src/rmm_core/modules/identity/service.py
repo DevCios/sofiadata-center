@@ -211,6 +211,8 @@ def authenticate_user(
 
 # Failed-guess budget per user for the MFA challenge (TOTP and recovery codes).
 _MFA_VERIFY_LIMIT = 5
+# All attempts, successful ones included (a hard cap for parallel guessing).
+_MFA_VERIFY_ATTEMPTS_LIMIT = 30
 _MFA_VERIFY_WINDOW_SECONDS = 300
 _TOTP_CODE = re.compile(r"^\d{6}$")
 _RECOVERY_CODE = re.compile(r"^([0-9A-F]{6})-?([0-9A-F]{6})$")
@@ -283,8 +285,13 @@ def verify_mfa_challenge(
     if user is None:
         raise AuthenticationError("Usuario inválido.", code="INVALID_CREDENTIALS")
 
-    if not get_state_store().check_rate_limit(
-        f"mfa_verify:{user.id}", limit=_MFA_VERIFY_LIMIT, window_seconds=_MFA_VERIFY_WINDOW_SECONDS
+    # Only wrong codes spend the guess budget, so a user who signs in often is not
+    # locked out. The atomic cap on all attempts bounds guesses sent in parallel
+    # before their failures are counted.
+    store = get_state_store()
+    failures_key = f"mfa_verify_fail:{user.id}"
+    if store.failures_exceeded(failures_key, limit=_MFA_VERIFY_LIMIT) or not store.check_rate_limit(
+        f"mfa_verify:{user.id}", limit=_MFA_VERIFY_ATTEMPTS_LIMIT, window_seconds=_MFA_VERIFY_WINDOW_SECONDS
     ):
         raise RateLimitError("Demasiados intentos de verificación MFA. Espere unos minutos.")
 
@@ -306,6 +313,7 @@ def verify_mfa_challenge(
         recovery_remaining = _consume_recovery_code(db, user.id, code)
         verified = recovery_remaining is not None
     if not verified:
+        store.record_failure(failures_key, window_seconds=_MFA_VERIFY_WINDOW_SECONDS)
         record_audit(
             db,
             action="auth.mfa_failed",

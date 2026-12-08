@@ -6,6 +6,32 @@ Todos los cambios relevantes del proyecto se documentan en este archivo siguiend
 
 ## [Unreleased]
 
+### Changed — 2026-12-07 (límite de peticiones, ADR-0013)
+- La API limita a 600 peticiones por minuto por usuario verificado (`API_USER_RATE_LIMIT_PER_MINUTE`), con `429` y `Retry-After`. Resuelve `S7-031`.
+- nginx pasa a ser solo un tope por IP contra inundaciones: `/api/` 1200/min (ráfaga 300), `/api/v1/auth/` 30/min (ráfaga 20), y responde `429` en vez de `503`.
+
+### Fixed — 2026-12-07
+- MFA: el presupuesto de 5 intentos por usuario cada 5 minutos contaba también los códigos correctos y bloqueaba a quien iniciaba sesión varias veces seguidas. Ahora solo cuentan los fallos, con un tope atómico de 30 intentos.
+
+### Added — 2026-12-06 (Etapa 7, Sprint S7.5)
+- Automatización Linux con Ansible como job tipado y firmado (ADR-0012 aceptado, migración `0013_stage7_ansible_playbooks` con RLS en `automation_playbooks`):
+  - biblioteca de playbooks por empresa: un único archivo YAML de hasta 256 KB, con SHA-256, esquema de variables (string, integer, number, boolean) y límite de tiempo de 1 a 60 minutos;
+  - validación en el servidor: cada play apunta solo a `localhost`, `all` o `127.0.0.1`; se rechazan roles, `include_*`, `import_*`, `vars_files` y `vars_prompt`;
+  - nuevo `kind` `ansible` (`POST /automation/ansible-jobs`), solo para equipos Linux con agente 0.8.0 o posterior; las variables se validan contra el esquema; siempre requiere la aprobación de otra persona, también la simulación (`--check --diff`);
+  - el payload firmado lleva el playbook aprobado, su SHA-256 y las variables. El resultado se acepta solo si describe ese playbook (mismo SHA-256 y modo).
+- `GET /automation/jobs` admite el filtro `kind`.
+- Agente 0.8.0:
+  - ejecutor `ansible`: comprueba el SHA-256 y ejecuta `ansible-playbook -i localhost, -c local playbook.yml -e @vars.json` con argumentos fijos y sin shell;
+  - directorio de trabajo y `HOME` temporales (0700) que se borran al terminar, y variables `ANSIBLE_*` del entorno descartadas;
+  - informa `ok`, `changed`, `failed`, `unreachable` y `skipped`, las tareas fallidas y la versión de ansible-core;
+  - falla con `ansible_unavailable` si Ansible no está instalado (nunca lo instala) y con `unsupported_os` fuera de Linux.
+- Unidad de systemd de ejemplo y guía en `agent/installers/linux/`.
+- Consola: en **Automatización**, biblioteca de playbooks, formulario de ejecución (equipos Linux, variables tipadas, simulación) y ejecuciones con aprobación y resumen por equipo.
+- Pruebas:
+  - `test_ansible.py` y RLS live `test_rls_ansible_playbooks_isolation`;
+  - `ansible_test.go` (con un `ansible-playbook` simulado) y `ansible_integration_test.go` (con ansible-core real, opcional);
+  - E2E `stage7-ansible.spec.ts` con el agente real y ansible-core real. El job de CI E2E instala `ansible-core` en el contenedor de Playwright.
+
 ### Added — 2026-12-06 (Etapa 7, Sprint S7.4)
 - Ciclo de vida de activos (módulo `assets`, migración `0012` con RLS en `assets` y `asset_events`, ADR-0011 aceptado):
   - activos con agente, equipos de red y activos sin agente, con etiqueta única por empresa, categoría, fabricante, modelo, serie, sucursal, departamento, proveedor, compra y garantía;

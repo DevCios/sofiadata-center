@@ -935,3 +935,52 @@ def test_rls_assets_isolation() -> None:
         assert conn.execute(
             text("SELECT count(*) FROM asset_events WHERE asset_id = :id"), {"id": row("asset", "a")}
         ).scalar_one() == 0
+
+
+def test_rls_ansible_playbooks_isolation() -> None:
+    """S7.5: the playbook library is per tenant; ansible is an allowed job kind."""
+    assert MIGRATOR_URL and APP_URL
+    migrator = create_engine(MIGRATOR_URL)
+    app_engine = create_engine(APP_URL)
+
+    ids = {k: {"a": str(uuid.uuid4()), "b": str(uuid.uuid4())} for k in ("tenant", "playbook")}
+    insert_playbook = (
+        "INSERT INTO automation_playbooks (id, tenant_id, name, body, sha256_hash) "
+        "VALUES (:id, :tid, 'MOTD', '- hosts: localhost', :sha)"
+    )
+    with migrator.begin() as conn:
+        for side in ("a", "b"):
+            tid = ids["tenant"][side]
+            conn.execute(
+                text("INSERT INTO tenants (id, slug, name) VALUES (:id, :slug, 'Ans RLS')"),
+                {"id": tid, "slug": f"ans-rls-{side}-{tid[:8]}"},
+            )
+            conn.execute(text(insert_playbook), {"id": ids["playbook"][side], "tid": tid, "sha": "0" * 64})
+
+    with app_engine.begin() as conn:
+        assert conn.execute(text("SELECT count(*) FROM automation_playbooks")).scalar_one() == 0
+
+    with app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": ids["tenant"]["a"]})
+        rows = [str(r[0]) for r in conn.execute(text("SELECT id FROM automation_playbooks")).all()]
+        assert rows == [ids["playbook"]["a"]]
+
+    with pytest.raises(ProgrammingError), app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": ids["tenant"]["a"]})
+        conn.execute(
+            text("UPDATE automation_playbooks SET tenant_id = :other WHERE id = :id"),
+            {"other": ids["tenant"]["b"], "id": ids["playbook"]["a"]},
+        )
+
+    with pytest.raises(ProgrammingError), app_engine.begin() as conn:
+        conn.execute(text("SELECT set_config('app.is_platform_scope', 'false', true)"))
+        conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": ids["tenant"]["a"]})
+        conn.execute(text(insert_playbook), {"id": str(uuid.uuid4()), "tid": ids["tenant"]["b"], "sha": "1" * 64})
+
+    with migrator.begin() as conn:
+        kinds = conn.execute(
+            text("SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'ck_automation_jobs_kind'")
+        ).scalar_one()
+        assert "'ansible'" in kinds
